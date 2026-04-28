@@ -1,20 +1,26 @@
 package ar.utn.tup.goblinmaster.users;
 
 import ar.utn.tup.goblinmaster.users.dto.CreateUserRequest;
+import ar.utn.tup.goblinmaster.users.dto.UpdateUserRequest;
+import ar.utn.tup.goblinmaster.users.dto.UserResponse;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.web.bind.annotation.*;
 import java.util.List;
+import jakarta.validation.Valid;
+import org.springframework.security.core.Authentication;
 
 @RestController
 @RequestMapping("/api/users")
 public class UserController {
     private final UserRepository repo;
     private final PasswordEncoder encoder;
+    private final UserService userService;
 
-    public UserController(UserRepository repo, PasswordEncoder encoder) {
+    public UserController(UserRepository repo, PasswordEncoder encoder, UserService userService) {
         this.repo = repo;
         this.encoder = encoder;
+        this.userService = userService;
     }
 
     @GetMapping
@@ -60,5 +66,24 @@ public class UserController {
         u.setActive(true);
         repo.save(u);
         return ResponseEntity.ok(u);
+    }
+
+    // New endpoints for authenticated profile
+    @GetMapping("/me")
+    public ResponseEntity<UserResponse> me(Authentication auth) {
+        String email = auth == null ? null : auth.getName();
+        if (email == null) throw new SecurityException("No autenticado");
+        User u = userService.findActiveByEmail(email).orElseThrow(() -> new UserNotFoundException("Usuario no encontrado"));
+        var resp = new UserResponse(u.getId(), u.getUsername(), u.getEmail(), u.getAvatarUrl());
+        return ResponseEntity.ok(resp);
+    }
+
+    @PatchMapping("/me")
+    public ResponseEntity<UserResponse> updateMe(@Valid @RequestBody UpdateUserRequest req, Authentication auth) {
+        String email = auth == null ? null : auth.getName();
+        if (email == null) throw new SecurityException("No autenticado");
+        User updated = userService.updateUsername(email, req.username());
+        var resp = new UserResponse(updated.getId(), updated.getUsername(), updated.getEmail(), updated.getAvatarUrl());
+        return ResponseEntity.ok(resp);
     }
 }

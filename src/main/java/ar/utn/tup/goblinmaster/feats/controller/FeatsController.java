@@ -33,12 +33,12 @@ public class FeatsController {
 
     @GetMapping
     public Page<FeatsResponse> getFeats(
-            @PageableDefault(sort = {"name"}, direction = org.springframework.data.domain.Sort.Direction.ASC) Pageable pageable,
+            @PageableDefault(size = 4, sort = {"name"}, direction = org.springframework.data.domain.Sort.Direction.ASC) Pageable pageable,
             @RequestParam(value = "tipo", required = false) String tipo,
             @RequestParam(value = "tipos", required = false) String tiposCsv) {
         int size = pageable.getPageSize();
-        if (size > 100) {
-            throw new org.springframework.web.server.ResponseStatusException(HttpStatus.BAD_REQUEST, "size máximo permitido: 100");
+        if (size > 4) {
+            throw new org.springframework.web.server.ResponseStatusException(HttpStatus.BAD_REQUEST, "size máximo permitido: 4");
         }
         Optional<List<Feats.Tipo>> tiposOpt = Optional.empty();
         List<Feats.Tipo> tiposList = new ArrayList<>();

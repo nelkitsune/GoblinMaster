@@ -49,7 +49,8 @@ public class SecurityConfig {
                         "/api/magic/spells/**",
                         "/api/magic/spell-classes/**",
                         "/api/magic/spell-class-levels/**",
-                        "/api/magic/spell-schools/**"
+                        "/api/magic/spell-schools/**",
+                        "/api/rules/**"
                 ).permitAll()
                 // Otros públicos existentes
                 .requestMatchers(HttpMethod.GET, "/api/feats/**").permitAll()
