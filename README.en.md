@@ -10,7 +10,7 @@ Campaigns, characters, experience, and a compendium of spells, feats and rules, 
 <br>
 
 ![Java](https://img.shields.io/badge/Java-21-ED8B00?style=for-the-badge&logo=openjdk&logoColor=white)
-![Spring Boot](https://img.shields.io/badge/Spring_Boot-3.5.6-6DB33F?style=for-the-badge&logo=springboot&logoColor=white)
+![Spring Boot](https://img.shields.io/badge/Spring_Boot-3.5.16-6DB33F?style=for-the-badge&logo=springboot&logoColor=white)
 ![Spring Security](https://img.shields.io/badge/Spring_Security-JWT-6DB33F?style=for-the-badge&logo=springsecurity&logoColor=white)
 ![MySQL](https://img.shields.io/badge/MySQL-8.0-4479A1?style=for-the-badge&logo=mysql&logoColor=white)
 ![Flyway](https://img.shields.io/badge/Flyway-migrations-CC0200?style=for-the-badge&logo=flyway&logoColor=white)
@@ -94,9 +94,14 @@ docker compose up -d
 | `CLOUDINARY_CLOUD_NAME` | 🖼️ | Cloudinary credentials | — |
 | `CLOUDINARY_API_KEY` | 🖼️ | Cloudinary credentials | — |
 | `CLOUDINARY_API_SECRET` | 🖼️ | Cloudinary credentials | — |
-| `CORS_ALLOWED_ORIGINS` | | Frontend origins, comma-separated | `http://localhost:3000` |
+| `CORS_ALLOWED_ORIGINS` | | Public frontend origin (comma-separated if more than one). Also required in production: behind the Next proxy, the backend receives the browser's `Origin` | `http://localhost:3000` |
 | `SERVER_PORT` | | HTTP port | `8080` |
 | `JPA_SHOW_SQL` | | Log the generated SQL | `false` |
+| `AUTH_COOKIE_SECURE` | | Marks the session cookies as `Secure`. Set it to `true` in production (HTTPS) | `false` |
+| `RATE_LIMIT_LOGIN_PER_IP` | | Logins per IP every 10 minutes | `30` |
+| `RATE_LIMIT_LOGIN_FAILURES_PER_EMAIL` | | Failed logins per email every 15 minutes | `5` |
+| `RATE_LIMIT_REGISTER_PER_IP` | | Sign-ups per IP per hour | `10` |
+| `LEGAL_TERMS_VERSION` | | Version of the Terms and the Privacy Policy stored at sign-up. It must match the date in the front's `content/legal/es/` | `2026-12-05` |
 
 ✅ required · 🖼️ only for image uploads
 
@@ -111,7 +116,7 @@ No secret has a default value in `application.properties`. If a required one is 
 
 No endpoint grants the `ADMIN` role, on purpose: sign-up always creates `USER` accounts. For the first admin:
 
-1. Register the user with `POST /auth/register`.
+1. Register the user with `POST /auth/register` (with `acceptTerms: true`).
 2. Promote it in the database, for example from MySQL Workbench connected to `127.0.0.1:3307`:
 
    ```sql
@@ -125,14 +130,13 @@ No endpoint grants the `ADMIN` role, on purpose: sign-up always creates `USER` a
 ## 🧪 Build and tests
 
 ```bash
-./mvnw clean package                                          # compiles, tests and builds the .jar
-java -jar target/GoblinMaster-0.0.1-SNAPSHOT.jar
-
-./mvnw test -Dtest='CampaignAccessServiceTest,CharacterServiceTest'   # unit tests, no database needed
-./mvnw -DskipTests package                                    # build without tests
+./mvnw test                     # unit tests (*Test), no database needed
+./mvnw verify                   # unit + integration (*IT) + JaCoCo coverage; needs Docker
+./mvnw -DskipTests package      # just the .jar
+java -jar target/goblinmaster-0.0.1-SNAPSHOT.jar
 ```
 
-`GoblinMasterApplicationTests` boots the full context, so it needs MySQL running and a complete `.env`.
+Integration tests start an empty MySQL 8.0 with Testcontainers and apply every migration, so they use neither the development database nor `.env`. Coverage ends up in `target/site/jacoco-merged/`. The test matrix and results are in [`docs/testing.md`](docs/testing.md) (Spanish).
 
 ## 📁 Project structure
 
@@ -225,11 +229,24 @@ sequenceDiagram
     participant DB as MySQL
     C->>A: POST /auth/login
     A->>DB: check credentials
-    A-->>C: { token, user }
-    C->>A: GET /api/... (Authorization: Bearer token)
-    A->>DB: read user role and status
-    A-->>C: 200 · 401 no valid token · 403 not allowed
+    A-->>C: { user } + cookies gm_session (HttpOnly), gm_auth and XSRF-TOKEN
+    C->>A: GET /api/... (gm_session cookie)
+    C->>A: POST/PUT/PATCH/DELETE (cookie + X-XSRF-TOKEN header)
+    A->>DB: read user role, status and token_version
+    A-->>C: 200 · 401 no valid session · 403 not allowed or missing CSRF
 ```
+
+- **Cookie session.** The JWT travels in the `gm_session` cookie (`HttpOnly`, `SameSite=Lax`, `Secure` with `AUTH_COOKIE_SECURE=true`), so browser JavaScript cannot read it. `gm_auth=1` only tells the front end that a session exists. For Postman and the tests, `Authorization: Bearer <token>` still works: copy the token from the cookie.
+- **CSRF.** With the session cookie, every write needs the `X-XSRF-TOKEN` header carrying the value of the `XSRF-TOKEN` cookie (double-submit pattern). Bearer requests don't need it.
+- **Revocation.** The JWT carries `tv` (`users.token_version`). `POST /auth/logout` and account deletion increment it, which logs the user out on every device.
+- **Rate limiting.** Login and sign-up answer `429` with `Retry-After` when the per-IP or per-email limit is exceeded (in memory; with several instances it would have to move to Redis). The IP comes from `X-Forwarded-For`, so the back end must not be exposed directly to the Internet.
+
+- **Security headers.** Every response carries `Content-Security-Policy: default-src 'none'; frame-ancestors 'none'`, `X-Content-Type-Options`, `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`, `Permissions-Policy` and `Cache-Control: no-store`; HSTS on responses over https.
+- **CORS.** Only the origins in `CORS_ALLOWED_ORIGINS` are accepted. A write with any other `Origin` gets `403`.
+
+The full report (database, headers, dependencies and threat matrix) is in [`docs/seguridad.md`](docs/seguridad.md) (Spanish).
+
+**Legal:** the drafts of the terms, privacy, cookies, intellectual property (Paizo, OGL, licenses), community guidelines and account deletion documents live in the front (`content/legal/es/`, published at `/legal`). The research, sources and blockers before going public are in [`docs/legal.md`](docs/legal.md) (Spanish).
 
 - **The role is read from the database on every request**, not from the token. A deactivated user loses access even if their token is still valid.
 - Login always answers "Invalid credentials", so it never reveals whether an email exists.
@@ -284,16 +301,20 @@ Every error response uses the same body. `message` and `fieldErrors` come in the
 
 | Method | Path | Access |
 |---|---|---|
-| `POST` | `/auth/register` | 🌐 |
+| `POST` | `/auth/register` | 🌐 `{username, email, password, acceptTerms}`: without `acceptTerms: true` it returns 400. Stores the accepted version and the date |
 | `POST` | `/auth/login` | 🌐 |
+| `POST` | `/auth/logout` (logs out on every device and clears the cookies) | 🌐 |
 | `GET` | `/auth/me` | 🔑 |
 | `GET` `PATCH` | `/api/users/me` | 🔑 |
+| `DELETE` | `/api/users/me` (`{ "password": "…" }`): deletes your own account, see below | 🔑 |
 | `POST` | `/api/users/me/avatar` (multipart `file`) | 🔑 |
 | `PATCH` | `/api/users/me/preferences` (`{ "locale": "es" \| "en" }`) | 🔑 |
 | `GET` | `/api/users`, `/api/users/all` | 👑 |
 | `POST` | `/api/users` | 👑 |
 | `DELETE` | `/api/users/{id}` | 👑 |
-| `POST` | `/api/users/{id}/restore` | 👑 |
+| `POST` | `/api/users/{id}/restore` (not for accounts deleted by their owner) | 👑 |
+
+**Account deletion.** Campaigns the user runs pass to the longest-standing player, or are archived if they have no players. Their homebrew is deleted, including from campaigns. Their characters stay as the GM's NPCs, and those in no campaign are soft-deleted. The user row is anonymized (`deleted-<id>@invalid`, `usuario-eliminado-<id>`), deactivated, and its Cloudinary photo is removed.
 
 </details>
 
@@ -309,8 +330,10 @@ Every error response uses the same body. `message` and `fieldErrors` come in the
 | `GET` | `/api/campaigns/{id}` | 👥 |
 | `PATCH` `DELETE` | `/api/campaigns/{id}` | 🏰 |
 | `POST` | `/api/campaigns/join` (`{ "code": "…" }`) | 🔑 |
-| `GET` | `/api/campaigns/{id}/members` | 👥 |
-| `POST` | `/api/campaigns/{id}/members` | 🏰 |
+| `GET` | `/api/campaigns/{id}/members` (the email only shows on your own row) | 👥 |
+| `POST` | `/api/campaigns/{id}/members` (`{ "userCode": "USR-…" }`) | 🏰 |
+| `POST` | `/api/campaigns/{id}/leave` (the GM has to hand it over first) | 👥 |
+| `POST` | `/api/campaigns/{id}/join-code` (new code; the old one stops working) | 🏰 |
 | `DELETE` | `/api/campaigns/{id}/members/{userId}` | 🏰 |
 | `POST` | `/api/campaigns/{id}/transfer-owner` | 🏰 |
 | `GET` | `/api/campaigns/{id}/characters` | 👥 |
@@ -321,6 +344,8 @@ Every error response uses the same body. `message` and `fieldErrors` come in the
 | `GET` | `/api/campaigns/{id}/xp-logs` | 👥 paginated |
 | `GET` | `/api/campaigns/{id}/xp-logs/by-participant/{userId}` | 👥 |
 | `POST` | `/api/campaigns/{id}/xp-logs` | 🏰 the author comes from the token |
+
+**Archived campaigns** are read-only. Writes (members, characters, XP, homebrew, cover, edits) answer `409` until the GM reactivates the campaign with `PATCH { "active": true }`.
 
 </details>
 
@@ -345,7 +370,7 @@ Every error response uses the same body. `message` and `fieldErrors` come in the
 
 | Method | Path | Access |
 |---|---|---|
-| `GET` | `/api/magic/spells?q=&official=` | 🌐 signed out, or with `official=true`, returns official spells only; signed in, it adds the user's own |
+| `GET` | `/api/magic/spells?q=&official=&limit=` | 🌐 signed out, or with `official=true`, returns official spells only; signed in, it adds the user's own. With `limit` (1 to 200) it returns at most that many, names starting with `q` first. The `X-Total-Count` header always carries the total |
 | `GET` | `/api/magic/spells/{id}` | 🌐 (homebrew follows the visibility rules) |
 | `GET` | `/api/magic/spells/by-class/{classId}` | 🌐 includes the per-class level in `classLevels` |
 | `GET` | `/api/magic/spells/by-class/{classId}/level/{level}` | 🌐 |
@@ -422,7 +447,7 @@ The legacy routes `/api/magic/spells/{id}/campaigns/{campaignId}` and `/api/magi
 </details>
 
 <details>
-<summary><b>What changed from V45 to V49 (languages)</b></summary>
+<summary><b>What changed from V45 to V52 (languages, session, constraints and terms)</b></summary>
 
 <br>
 
@@ -433,6 +458,9 @@ The legacy routes `/api/magic/spells/{id}/campaigns/{campaignId}` and `/api/magi
 | V47 | Schools, subschools and classes: `name` becomes `name_es`, `name_en` is added, and subschools get a `code` |
 | V48 | Adds `GENERAL` to the feat types |
 | V49 | `users.locale` (`es` by default) |
+| V50 | `users.token_version` (session revocation), `users.created_at` and `users.deleted_at` (account deletion) |
+| V51 | CHECK constraints: base initiative between -100 and 100, XP per session up to 10,000,000 and `token_version` ≥ 0 |
+| V52 | `users.terms_accepted_at` and `users.terms_version`: record of the acceptance of the Terms and the Privacy Policy at sign-up |
 
 </details>
 

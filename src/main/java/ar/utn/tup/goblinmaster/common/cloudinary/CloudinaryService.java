@@ -1,5 +1,6 @@
 package ar.utn.tup.goblinmaster.common.cloudinary;
 
+import ar.utn.tup.goblinmaster.common.exception.BadRequestException;
 import ar.utn.tup.goblinmaster.common.i18n.Messages;
 import com.cloudinary.Cloudinary;
 import com.cloudinary.utils.ObjectUtils;
@@ -68,11 +69,31 @@ public class CloudinaryService {
 
     private void validate(MultipartFile file) {
         if (file == null || file.isEmpty())
-            throw new IllegalArgumentException(Messages.t("error.image.empty"));
+            throw new BadRequestException(Messages.t("error.image.empty"));
         if (file.getSize() > MAX_BYTES)
-            throw new IllegalArgumentException(Messages.t("error.image.tooLarge"));
+            throw new BadRequestException(Messages.t("error.image.tooLarge"));
         String ct = file.getContentType();
         if (ct == null || !ALLOWED.contains(ct))
-            throw new IllegalArgumentException(Messages.t("error.image.format"));
+            throw new BadRequestException(Messages.t("error.image.format"));
+        // El Content-Type lo declara el cliente: se confirma mirando la firma del archivo.
+        if (!hasImageSignature(file))
+            throw new BadRequestException(Messages.t("error.image.format"));
+    }
+
+    /** true si los primeros bytes son los de un JPEG, un PNG o un WebP. */
+    static boolean hasImageSignature(MultipartFile file) {
+        byte[] head = new byte[12];
+        int read;
+        try (var in = file.getInputStream()) {
+            read = in.readNBytes(head, 0, head.length);
+        } catch (IOException e) {
+            return false;
+        }
+        boolean jpeg = read >= 3 && (head[0] & 0xFF) == 0xFF && (head[1] & 0xFF) == 0xD8 && (head[2] & 0xFF) == 0xFF;
+        boolean png = read >= 8 && (head[0] & 0xFF) == 0x89 && head[1] == 'P' && head[2] == 'N' && head[3] == 'G'
+                && head[4] == 0x0D && head[5] == 0x0A && head[6] == 0x1A && head[7] == 0x0A;
+        boolean webp = read >= 12 && head[0] == 'R' && head[1] == 'I' && head[2] == 'F' && head[3] == 'F'
+                && head[8] == 'W' && head[9] == 'E' && head[10] == 'B' && head[11] == 'P';
+        return jpeg || png || webp;
     }
 }

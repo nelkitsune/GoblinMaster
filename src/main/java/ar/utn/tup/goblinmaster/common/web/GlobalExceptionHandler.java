@@ -1,6 +1,7 @@
 package ar.utn.tup.goblinmaster.common.web;
 
 import ar.utn.tup.goblinmaster.common.i18n.Messages;
+import ar.utn.tup.goblinmaster.common.exception.BadRequestException;
 import ar.utn.tup.goblinmaster.common.exception.ConflictException;
 import ar.utn.tup.goblinmaster.common.exception.ForbiddenException;
 import ar.utn.tup.goblinmaster.common.exception.NotFoundException;
@@ -61,18 +62,29 @@ public class GlobalExceptionHandler {
         return build(HttpStatus.BAD_REQUEST, message, req);
     }
 
+    /** Errores de negocio: el mensaje ya está traducido y es para el usuario. */
+    @ExceptionHandler(BadRequestException.class)
+    public ResponseEntity<ApiError> handleBusinessBadRequest(BadRequestException ex, HttpServletRequest req) {
+        return build(HttpStatus.BAD_REQUEST, ex.getMessage(), req);
+    }
+
+    @ExceptionHandler(MethodArgumentTypeMismatchException.class)
+    public ResponseEntity<ApiError> handleTypeMismatch(MethodArgumentTypeMismatchException ex, HttpServletRequest req) {
+        return build(HttpStatus.BAD_REQUEST, Messages.t("error.param.invalid", ex.getName()), req);
+    }
+
+    /**
+     * Parámetros faltantes y IllegalArgumentException de librerías: 400 con un mensaje genérico.
+     * El texto original (en inglés y con detalles internos) solo va al log.
+     */
     @ExceptionHandler({
             IllegalArgumentException.class,
-            IllegalStateException.class,
             MissingServletRequestParameterException.class,
-            MissingServletRequestPartException.class,
-            MethodArgumentTypeMismatchException.class
+            MissingServletRequestPartException.class
     })
     public ResponseEntity<ApiError> handleBadRequest(Exception ex, HttpServletRequest req) {
-        String message = ex instanceof MethodArgumentTypeMismatchException mm
-                ? Messages.t("error.param.invalid", mm.getName())
-                : ex.getMessage();
-        return build(HttpStatus.BAD_REQUEST, message, req);
+        log.warn("Petición inválida en {} {}: {}", req.getMethod(), req.getRequestURI(), ex.getMessage());
+        return build(HttpStatus.BAD_REQUEST, Messages.t("error.invalidData"), req);
     }
 
     @ExceptionHandler(HttpMessageNotReadableException.class)
@@ -92,11 +104,17 @@ public class GlobalExceptionHandler {
 
     @ExceptionHandler({ForbiddenException.class, SecurityException.class, AccessDeniedException.class})
     public ResponseEntity<ApiError> handleForbidden(RuntimeException ex, HttpServletRequest req) {
+        // Sin sesión, la respuesta correcta es 401 ("iniciá sesión"), no 403.
+        var current = org.springframework.security.core.context.SecurityContextHolder.getContext().getAuthentication();
+        if (current == null || !current.isAuthenticated()
+                || current instanceof org.springframework.security.authentication.AnonymousAuthenticationToken) {
+            return build(HttpStatus.UNAUTHORIZED, Messages.t("error.auth.required"), req);
+        }
         String message = ex.getMessage() != null && !ex.getMessage().isBlank()
                 ? ex.getMessage()
                 : Messages.t("error.forbidden");
         if (ex instanceof AccessDeniedException && "Access Denied".equals(message)) {
-            message = "{error.forbidden}";
+            message = Messages.t("error.forbidden");
         }
         return build(HttpStatus.FORBIDDEN, message, req);
     }
@@ -134,6 +152,14 @@ public class GlobalExceptionHandler {
     public ResponseEntity<ApiError> handleIntegrity(DataIntegrityViolationException ex, HttpServletRequest req) {
         log.warn("Violación de integridad en {}: {}", req.getRequestURI(), ex.getMostSpecificCause().getMessage());
         return build(HttpStatus.CONFLICT, Messages.t("error.conflict"), req);
+    }
+
+    @ExceptionHandler(ar.utn.tup.goblinmaster.common.exception.TooManyRequestsException.class)
+    public ResponseEntity<ApiError> handleTooMany(ar.utn.tup.goblinmaster.common.exception.TooManyRequestsException ex,
+                                                  HttpServletRequest req) {
+        return ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS)
+                .header(org.springframework.http.HttpHeaders.RETRY_AFTER, String.valueOf(ex.getRetryAfterSeconds()))
+                .body(ApiError.of(429, HttpStatus.TOO_MANY_REQUESTS.name(), ex.getMessage(), req.getRequestURI()));
     }
 
     @ExceptionHandler(MaxUploadSizeExceededException.class)

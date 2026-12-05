@@ -1,5 +1,6 @@
 package ar.utn.tup.goblinmaster.common.i18n;
 
+import ar.utn.tup.goblinmaster.common.exception.BadRequestException;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.function.Function;
@@ -26,19 +27,19 @@ public final class TranslationInput {
             for (Map.Entry<String, T> e : input.entrySet()) {
                 String lang = e.getKey() == null ? null : e.getKey().trim().toLowerCase(java.util.Locale.ROOT);
                 if (!AppLocale.isSupported(lang)) {
-                    throw new IllegalArgumentException(Messages.t("error.translations.unsupportedLocale", e.getKey()));
+                    throw new BadRequestException(Messages.t("error.translations.unsupportedLocale", e.getKey()));
                 }
                 T value = e.getValue();
                 if (value == null || isEmpty.test(value)) continue;
                 String name = nameGetter.apply(value);
                 if (name == null || name.isBlank()) {
-                    throw new IllegalArgumentException(Messages.t("error.translations.nameRequired", lang));
+                    throw new BadRequestException(Messages.t("error.translations.nameRequired", lang));
                 }
                 result.put(lang, value);
             }
         }
         if (result.isEmpty()) {
-            throw new IllegalArgumentException(Messages.t("validation.translations.required"));
+            throw new BadRequestException(Messages.t("validation.translations.required"));
         }
         return result;
     }

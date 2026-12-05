@@ -1,5 +1,6 @@
 package ar.utn.tup.goblinmaster.campaigns;
 
+import ar.utn.tup.goblinmaster.common.exception.BadRequestException;
 import ar.utn.tup.goblinmaster.common.i18n.Messages;
 import ar.utn.tup.goblinmaster.campaigns.CampaignMember.CampaignRole;
 import ar.utn.tup.goblinmaster.campaigns.dto.*;
@@ -64,7 +65,7 @@ public class CampaignService {
     public CampaignResponse getOne(Long id, Authentication auth) {
         access.ensureMember(id, auth);
         Campaign c = access.requireCampaign(id);
-        return toDto(c, members.findAllByCampaignId(id).size());
+        return toDto(c, members.countByCampaignId(id));
     }
 
     @Transactional(readOnly = true)
@@ -74,7 +75,7 @@ public class CampaignService {
             case "active" -> true;
             case "archived" -> false;
             case "all" -> null;
-            default -> throw new IllegalArgumentException(Messages.t("error.campaign.invalidStatus"));
+            default -> throw new BadRequestException(Messages.t("error.campaign.invalidStatus"));
         };
         String nameFilter = (name == null || name.isBlank()) ? null : name.trim();
         return campaigns.findUserCampaignsWithFilters(user.getId(), active, nameFilter).stream()
@@ -86,6 +87,10 @@ public class CampaignService {
     public CampaignResponse update(Long id, UpdateCampaignRequest req, Authentication auth) {
         access.ensureOwner(id, auth);
         Campaign c = access.requireCampaign(id);
+        // Archivada es de solo lectura; lo único permitido es reactivarla (y editarla a la vez).
+        if (!Boolean.TRUE.equals(c.getActive()) && !Boolean.TRUE.equals(req.active())) {
+            throw new ConflictException(Messages.t("error.campaign.archived"));
+        }
 
         if (req.name() != null && !req.name().isBlank()) c.setName(req.name().trim());
         if (req.description() != null) c.setDescription(req.description());
@@ -96,7 +101,7 @@ public class CampaignService {
             c.setDeletedAt(req.active() ? null : (c.getDeletedAt() != null ? c.getDeletedAt() : Instant.now()));
         }
         Campaign saved = campaigns.save(c);
-        return toDto(saved, members.findAllByCampaignId(id).size());
+        return toDto(saved, members.countByCampaignId(id));
     }
 
     /** Archiva la campaña (borrado lógico): los datos se conservan. */
@@ -115,12 +120,14 @@ public class CampaignService {
     @Transactional(readOnly = true)
     public List<MemberResponse> listMembers(Long campaignId, Authentication auth) {
         access.ensureMember(campaignId, auth);
+        String me = auth.getName();
+        // Cada uno ve solo su propio email: los demás jugadores no lo necesitan.
         return members.findAllByCampaignId(campaignId).stream()
                 .map(m -> new MemberResponse(
                         m.getId(),
                         m.getUser().getId(),
                         m.getUser().getUsername(),
-                        m.getUser().getEmail(),
+                        m.getUser().getEmail().equalsIgnoreCase(me) ? m.getUser().getEmail() : null,
                         m.getRole().name(),
                         m.getJoinedAt()))
                 .toList();
@@ -128,9 +135,9 @@ public class CampaignService {
 
     @Transactional
     public void addMember(Long campaignId, AddMemberRequest req, Authentication auth) {
-        access.ensureOwner(campaignId, auth);
+        access.ensureOwnerOfActive(campaignId, auth);
         Campaign c = access.requireCampaign(campaignId);
-        User u = users.findByIdAndActiveTrue(req.userId())
+        User u = users.findByUserCodeAndActiveTrue(req.userCode().trim().toUpperCase(Locale.ROOT))
                 .orElseThrow(() -> new NotFoundException(Messages.t("error.user.notFound")));
         if (members.existsByCampaignIdAndUserId(campaignId, u.getId())) {
             throw new ConflictException(Messages.t("error.campaign.alreadyMember"));
@@ -138,15 +145,35 @@ public class CampaignService {
         members.save(CampaignMember.builder().campaign(c).user(u).role(CampaignRole.PLAYER).build());
     }
 
+    /** El jugador deja la campaña por su cuenta. El director primero tiene que cederla. */
+    @Transactional
+    public void leave(Long campaignId, Authentication auth) {
+        access.ensureMember(campaignId, auth);
+        User me = userService.requireActive(auth);
+        if (access.isOwner(campaignId, me.getEmail())) {
+            throw new BadRequestException(Messages.t("error.campaign.ownerCantLeave"));
+        }
+        members.deleteByCampaignIdAndUserId(campaignId, me.getId());
+    }
+
+    /** Código de invitación nuevo: el anterior deja de funcionar (por ejemplo, si se filtró). */
+    @Transactional
+    public CampaignResponse regenerateJoinCode(Long campaignId, Authentication auth) {
+        access.ensureOwnerOfActive(campaignId, auth);
+        Campaign c = access.requireCampaign(campaignId);
+        c.setJoinCode(generateJoinCode());
+        return toDto(campaigns.save(c), members.countByCampaignId(campaignId));
+    }
+
     @Transactional
     public void removeMember(Long campaignId, Long userId, Authentication auth) {
-        access.ensureOwner(campaignId, auth);
+        access.ensureOwnerOfActive(campaignId, auth);
         CampaignMember target = members.findAllByCampaignId(campaignId).stream()
                 .filter(m -> m.getUser().getId().equals(userId))
                 .findFirst()
                 .orElseThrow(() -> new NotFoundException(Messages.t("error.campaign.userNotMember")));
         if (target.getRole() == CampaignRole.OWNER) {
-            throw new IllegalStateException(Messages.t("error.campaign.removeOwner"));
+            throw new BadRequestException(Messages.t("error.campaign.removeOwner"));
         }
         members.deleteByCampaignIdAndUserId(campaignId, userId);
     }
@@ -160,7 +187,7 @@ public class CampaignService {
         access.ensureOwner(campaignId, auth);
         User current = userService.requireActive(auth);
         if (current.getId().equals(toUserId)) {
-            throw new IllegalArgumentException(Messages.t("error.campaign.alreadyOwner"));
+            throw new BadRequestException(Messages.t("error.campaign.alreadyOwner"));
         }
         Campaign c = access.requireCampaign(campaignId);
         List<CampaignMember> all = members.findAllByCampaignId(campaignId);
@@ -194,7 +221,7 @@ public class CampaignService {
             throw new ConflictException(Messages.t("error.campaign.alreadyJoined"));
         }
         members.save(CampaignMember.builder().campaign(campaign).user(user).role(CampaignRole.PLAYER).build());
-        return toDto(campaign, members.findAllByCampaignId(campaign.getId()).size());
+        return toDto(campaign, members.countByCampaignId(campaign.getId()));
     }
 
     // ---------- Personajes de la campaña ----------
@@ -218,7 +245,7 @@ public class CampaignService {
 
     @Transactional
     public void removeCharacterFromCampaign(Long campaignId, Long characterId, Authentication auth) {
-        access.ensureOwner(campaignId, auth);
+        access.ensureOwnerOfActive(campaignId, auth);
         CampaignCharacter cc = campaignCharacters.findByCampaignIdAndCharacterId(campaignId, characterId)
                 .orElseThrow(() -> new NotFoundException(Messages.t("error.campaign.characterNotInCampaign")));
         cc.setDeletedAt(Instant.now());
@@ -254,7 +281,6 @@ public class CampaignService {
                 c.getDescription(),
                 Boolean.TRUE.equals(c.getActive()),
                 c.getOwner().getId(),
-                c.getOwner().getEmail(),
                 c.getSystem(),
                 c.getSetting(),
                 c.getImageUrl(),

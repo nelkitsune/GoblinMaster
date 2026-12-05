@@ -13,4 +13,5 @@ public interface UserRepository extends JpaRepository<User, Long> {
     List<User> findAllByActiveTrue();
     Optional<User> findByEmailAndActiveTrue(String email);
     Optional<User> findByUserCode(String userCode);
+    Optional<User> findByUserCodeAndActiveTrue(String userCode);
 }

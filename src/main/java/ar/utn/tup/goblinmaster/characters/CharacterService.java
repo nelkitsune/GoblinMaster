@@ -1,5 +1,6 @@
 package ar.utn.tup.goblinmaster.characters;
 
+import ar.utn.tup.goblinmaster.common.exception.BadRequestException;
 import ar.utn.tup.goblinmaster.common.i18n.Messages;
 import ar.utn.tup.goblinmaster.campaigns.Campaign;
 import ar.utn.tup.goblinmaster.campaigns.CampaignAccessService;
@@ -47,7 +48,7 @@ public class CharacterService {
     @Transactional
     public CharacterResponse create(CharacterCreateRequest req, Authentication auth) {
         User me = userService.requireActive(auth);
-        User assigned = resolveAssignedUser(req);
+        User assigned = resolveAssignedUser(req, me);
         Character c = Character.builder()
                 .user(assigned)
                 .createdBy(me)
@@ -74,7 +75,7 @@ public class CharacterService {
     @Transactional
     public CharacterResponse update(Long id, CharacterCreateRequest req, Authentication auth) {
         Character c = requireManageable(id, auth);
-        User assigned = resolveAssignedUser(req);
+        User assigned = resolveAssignedUser(req, userService.requireActive(auth));
         c.setUser(assigned);
         c.setIsNpc(assigned == null);
         c.setName(req.name().trim());
@@ -93,7 +94,7 @@ public class CharacterService {
     @Transactional
     public void addToCampaign(Long characterId, Long campaignId, Authentication auth) {
         User me = userService.requireActive(auth);
-        access.ensureMember(campaignId, auth);
+        access.ensureMemberOfActive(campaignId, auth);
         Character ch = characters.findByIdAndDeletedAtIsNull(characterId)
                 .orElseThrow(() -> new NotFoundException(Messages.t("error.character.notFound")));
 
@@ -103,7 +104,7 @@ public class CharacterService {
             throw new ForbiddenException(Messages.t("error.character.attachForbidden"));
         }
         if (ch.getUser() != null && !access.isMember(campaignId, ch.getUser().getEmail())) {
-            throw new IllegalArgumentException(Messages.t("error.character.playerNotMember"));
+            throw new BadRequestException(Messages.t("error.character.playerNotMember"));
         }
 
         Campaign campaign = access.requireCampaign(campaignId);
@@ -120,8 +121,17 @@ public class CharacterService {
 
     // ---------- helpers ----------
 
-    private User resolveAssignedUser(CharacterCreateRequest req) {
+    /**
+     * Jugador al que se asigna el personaje: uno mismo o alguien que juega en una campaña que
+     * dirige quien lo crea. Cualquier otro id responde lo mismo que un id inexistente, para no
+     * revelar qué usuarios existen.
+     */
+    private User resolveAssignedUser(CharacterCreateRequest req, User me) {
         if (Boolean.TRUE.equals(req.isNpc()) || req.userId() == null) return null;
+        if (req.userId().equals(me.getId())) return me;
+        if (!access.isPlayerOf(me.getId(), req.userId())) {
+            throw new NotFoundException(Messages.t("error.character.playerNotFound"));
+        }
         return users.findByIdAndActiveTrue(req.userId())
                 .orElseThrow(() -> new NotFoundException(Messages.t("error.character.playerNotFound")));
     }

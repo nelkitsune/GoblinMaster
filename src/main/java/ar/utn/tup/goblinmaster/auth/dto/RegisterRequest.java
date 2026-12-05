@@ -1,5 +1,6 @@
 package ar.utn.tup.goblinmaster.auth.dto;
 
+import jakarta.validation.constraints.AssertTrue;
 import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Pattern;
@@ -16,5 +17,8 @@ public record RegisterRequest(
         @Pattern(
                 regexp = "^(?=.*[a-z])(?=.*[A-Z])(?=.*\\d).+$",
                 message = "{validation.password.pattern}"
-        ) String password
+        ) String password,
+        /** Aceptación de los Términos y la Política de privacidad. Si falta, vale false y se rechaza. */
+        @AssertTrue(message = "{validation.terms.required}")
+        boolean acceptTerms
 ) {}

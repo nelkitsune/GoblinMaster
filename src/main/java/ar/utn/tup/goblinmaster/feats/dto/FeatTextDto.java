@@ -13,10 +13,10 @@ import lombok.Setter;
 @Getter @Setter @NoArgsConstructor @AllArgsConstructor
 public class FeatTextDto {
     @Size(max = 255, message = "{validation.name.size}") private String name;
-    private String description;
-    private String prerequisitesText;
-    private String benefit;
-    private String normal;
-    private String special;
+    @Size(max = 16000, message = "{validation.field.size}") private String description;
+    @Size(max = 16000, message = "{validation.field.size}") private String prerequisitesText;
+    @Size(max = 16000, message = "{validation.field.size}") private String benefit;
+    @Size(max = 16000, message = "{validation.field.size}") private String normal;
+    @Size(max = 16000, message = "{validation.field.size}") private String special;
     @Size(max = 255, message = "{validation.field.size}") private String source;
 }

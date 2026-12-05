@@ -1,5 +1,6 @@
 package ar.utn.tup.goblinmaster.feats.controller;
 
+import ar.utn.tup.goblinmaster.common.exception.BadRequestException;
 import ar.utn.tup.goblinmaster.common.i18n.Messages;
 import ar.utn.tup.goblinmaster.feats.dto.FeatTextDto;
 import ar.utn.tup.goblinmaster.feats.dto.FeatsRequest;
@@ -42,7 +43,7 @@ public class FeatsController {
             @RequestParam(value = "tipos", required = false) String tiposCsv,
             @RequestParam(value = "q", required = false) String q) {
         if (pageable.getPageSize() > MAX_PAGE_SIZE) {
-            throw new IllegalArgumentException(Messages.t("error.pageSize.max", MAX_PAGE_SIZE));
+            throw new BadRequestException(Messages.t("error.pageSize.max", MAX_PAGE_SIZE));
         }
         return service.getFeats(pageable, parseTipos(tipo, tiposCsv), q);
     }
@@ -115,7 +116,7 @@ public class FeatsController {
                 tipos.add(Feats.Tipo.valueOf(tipo.trim().toUpperCase(Locale.ROOT)));
             }
         } catch (IllegalArgumentException ex) {
-            throw new IllegalArgumentException(Messages.t("error.feat.invalidType"));
+            throw new BadRequestException(Messages.t("error.feat.invalidType"));
         }
         return tipos;
     }

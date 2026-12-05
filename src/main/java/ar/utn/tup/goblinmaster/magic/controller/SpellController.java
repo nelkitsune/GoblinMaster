@@ -3,6 +3,7 @@ package ar.utn.tup.goblinmaster.magic.controller;
 import ar.utn.tup.goblinmaster.magic.dto.SpellListItem;
 import ar.utn.tup.goblinmaster.magic.dto.SpellRequest;
 import ar.utn.tup.goblinmaster.magic.dto.SpellResponse;
+import ar.utn.tup.goblinmaster.magic.dto.SpellSearchResult;
 import ar.utn.tup.goblinmaster.magic.dto.SpellTextDto;
 import ar.utn.tup.goblinmaster.magic.service.SpellService;
 import jakarta.validation.Valid;
@@ -24,12 +25,20 @@ public class SpellController {
         this.service = service;
     }
 
-    /** Búsqueda por nombre. official=true limita a conjuros oficiales. */
+    /**
+     * Búsqueda por nombre. official=true limita a conjuros oficiales. Con limit (1 a 200) devuelve
+     * como máximo esa cantidad, primero los nombres que empiezan con q. La cabecera X-Total-Count
+     * trae siempre el total de coincidencias.
+     */
     @GetMapping
-    public List<SpellListItem> search(@RequestParam(value = "q", required = false) String q,
-                                      @RequestParam(value = "official", required = false) Boolean official,
-                                      Authentication auth) {
-        return service.search(q, official, auth);
+    public ResponseEntity<List<SpellListItem>> search(@RequestParam(value = "q", required = false) String q,
+                                                      @RequestParam(value = "official", required = false) Boolean official,
+                                                      @RequestParam(value = "limit", required = false) Integer limit,
+                                                      Authentication auth) {
+        SpellSearchResult result = service.search(q, official, limit, auth);
+        return ResponseEntity.ok()
+                .header("X-Total-Count", String.valueOf(result.total()))
+                .body(result.items());
     }
 
     @GetMapping("/{id}")

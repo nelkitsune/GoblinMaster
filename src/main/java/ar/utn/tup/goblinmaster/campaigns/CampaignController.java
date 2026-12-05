@@ -79,6 +79,19 @@ public class CampaignController {
         return ResponseEntity.noContent().build();
     }
 
+    /** El usuario deja de participar de la campaña. */
+    @PostMapping("/{id}/leave")
+    public ResponseEntity<Void> leave(@PathVariable Long id, Authentication auth) {
+        service.leave(id, auth);
+        return ResponseEntity.noContent().build();
+    }
+
+    /** Genera un código de invitación nuevo; el anterior deja de valer. */
+    @PostMapping("/{id}/join-code")
+    public CampaignResponse regenerateJoinCode(@PathVariable Long id, Authentication auth) {
+        return service.regenerateJoinCode(id, auth);
+    }
+
     @PostMapping("/{id}/transfer-owner")
     public ResponseEntity<Void> transferOwner(@PathVariable Long id, @RequestParam Long toUserId,
                                               Authentication auth) {

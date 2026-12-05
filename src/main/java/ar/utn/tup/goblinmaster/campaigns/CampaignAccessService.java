@@ -2,6 +2,7 @@ package ar.utn.tup.goblinmaster.campaigns;
 
 import ar.utn.tup.goblinmaster.common.i18n.Messages;
 import ar.utn.tup.goblinmaster.campaigns.CampaignMember.CampaignRole;
+import ar.utn.tup.goblinmaster.common.exception.ConflictException;
 import ar.utn.tup.goblinmaster.common.exception.ForbiddenException;
 import ar.utn.tup.goblinmaster.common.exception.NotFoundException;
 import org.springframework.security.core.Authentication;
@@ -40,6 +41,12 @@ public class CampaignAccessService {
         return email != null && members.existsByCampaignIdAndUserEmailAndRole(campaignId, email, CampaignRole.OWNER);
     }
 
+    /** true si el jugador participa de alguna campaña que dirige {@code ownerId}. */
+    public boolean isPlayerOf(Long ownerId, Long playerId) {
+        return ownerId != null && playerId != null
+                && members.existsPlayerInCampaignsOf(ownerId, playerId, CampaignRole.OWNER);
+    }
+
     /** Lanza 404 si la campaña no existe y 403 si el usuario no participa. */
     public void ensureMember(Long campaignId, Authentication auth) {
         requireCampaign(campaignId);
@@ -53,6 +60,27 @@ public class CampaignAccessService {
         requireCampaign(campaignId);
         if (!isOwner(campaignId, nameOf(auth))) {
             throw new ForbiddenException(Messages.t("error.campaign.ownerOnly"));
+        }
+    }
+
+    /**
+     * Como {@link #ensureOwner}, y además exige que la campaña esté activa: una campaña archivada
+     * es de solo lectura (409) hasta que su director la reactive.
+     */
+    public void ensureOwnerOfActive(Long campaignId, Authentication auth) {
+        ensureOwner(campaignId, auth);
+        ensureActive(campaignId);
+    }
+
+    /** Como {@link #ensureMember}, y además exige que la campaña esté activa. */
+    public void ensureMemberOfActive(Long campaignId, Authentication auth) {
+        ensureMember(campaignId, auth);
+        ensureActive(campaignId);
+    }
+
+    public void ensureActive(Long campaignId) {
+        if (!Boolean.TRUE.equals(requireCampaign(campaignId).getActive())) {
+            throw new ConflictException(Messages.t("error.campaign.archived"));
         }
     }
 

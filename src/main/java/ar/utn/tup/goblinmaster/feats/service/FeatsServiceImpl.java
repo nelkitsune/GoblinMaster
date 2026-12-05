@@ -1,5 +1,6 @@
 package ar.utn.tup.goblinmaster.feats.service;
 
+import ar.utn.tup.goblinmaster.common.exception.BadRequestException;
 import ar.utn.tup.goblinmaster.campaigns.Campaign;
 import ar.utn.tup.goblinmaster.campaigns.CampaignAccessService;
 import ar.utn.tup.goblinmaster.common.exception.ConflictException;
@@ -143,10 +144,10 @@ public class FeatsServiceImpl implements FeatsService {
 
     @Override
     public void enableInCampaign(Long featId, Long campaignId, Authentication auth) {
-        access.ensureOwner(campaignId, auth);
+        access.ensureOwnerOfActive(campaignId, auth);
         Campaign campaign = access.requireCampaign(campaignId);
         Feats f = featsRepository.findById(featId).orElseThrow(FeatsServiceImpl::notFound);
-        if (f.getOwner() == null) throw new IllegalArgumentException(Messages.t("error.feat.enableOfficial"));
+        if (f.getOwner() == null) throw new BadRequestException(Messages.t("error.feat.enableOfficial"));
         if (!f.getOwner().getEmail().equals(auth.getName())) {
             throw new ForbiddenException(Messages.t("error.feat.enableNotOwner"));
         }
@@ -166,7 +167,7 @@ public class FeatsServiceImpl implements FeatsService {
 
     @Override
     public void disableInCampaign(Long campaignId, Long featId, Authentication auth) {
-        access.ensureOwner(campaignId, auth);
+        access.ensureOwnerOfActive(campaignId, auth);
         campaignFeatRepository.deleteByCampaignIdAndFeatId(campaignId, featId);
     }
 

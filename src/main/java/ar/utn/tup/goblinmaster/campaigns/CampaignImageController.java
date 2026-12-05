@@ -29,7 +29,7 @@ public class CampaignImageController {
     public Map<String, String> uploadCampaignImage(@PathVariable Long id,
                                                    @RequestPart("file") MultipartFile file,
                                                    Authentication auth) {
-        access.ensureOwner(id, auth);
+        access.ensureOwnerOfActive(id, auth);
         String previousPublicId = access.requireCampaign(id).getImagePublicId();
 
         ImageUploadResult res = cloudinaryService.uploadImage(file, "goblinmaster/campaigns/" + id);

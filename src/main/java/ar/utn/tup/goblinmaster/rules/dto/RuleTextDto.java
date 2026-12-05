@@ -8,7 +8,7 @@ import jakarta.validation.constraints.Size;
  */
 public record RuleTextDto(
         @Size(max = 200, message = "{validation.name.size}") String name,
-        String description,
+        @Size(max = 50000, message = "{validation.field.size}") String description,
         @Size(max = 200, message = "{validation.field.size}") String books,
         @Size(max = 100, message = "{validation.field.size}") String pages
 ) {}

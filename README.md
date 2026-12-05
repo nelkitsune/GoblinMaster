@@ -10,7 +10,7 @@ Campañas, personajes, experiencia y un compendio de conjuros, dotes y reglas, c
 <br>
 
 ![Java](https://img.shields.io/badge/Java-21-ED8B00?style=for-the-badge&logo=openjdk&logoColor=white)
-![Spring Boot](https://img.shields.io/badge/Spring_Boot-3.5.6-6DB33F?style=for-the-badge&logo=springboot&logoColor=white)
+![Spring Boot](https://img.shields.io/badge/Spring_Boot-3.5.16-6DB33F?style=for-the-badge&logo=springboot&logoColor=white)
 ![Spring Security](https://img.shields.io/badge/Spring_Security-JWT-6DB33F?style=for-the-badge&logo=springsecurity&logoColor=white)
 ![MySQL](https://img.shields.io/badge/MySQL-8.0-4479A1?style=for-the-badge&logo=mysql&logoColor=white)
 ![Flyway](https://img.shields.io/badge/Flyway-migraciones-CC0200?style=for-the-badge&logo=flyway&logoColor=white)
@@ -92,9 +92,14 @@ docker compose up -d
 | `CLOUDINARY_CLOUD_NAME` | 🖼️ | Credenciales de Cloudinary | — |
 | `CLOUDINARY_API_KEY` | 🖼️ | Credenciales de Cloudinary | — |
 | `CLOUDINARY_API_SECRET` | 🖼️ | Credenciales de Cloudinary | — |
-| `CORS_ALLOWED_ORIGINS` | | Orígenes del frontend, separados por coma | `http://localhost:3000` |
+| `CORS_ALLOWED_ORIGINS` | | Origen público del frontend (separados por coma si hay varios). Hace falta también en producción: detrás del proxy de Next, el backend recibe el `Origin` del navegador | `http://localhost:3000` |
 | `SERVER_PORT` | | Puerto HTTP | `8080` |
 | `JPA_SHOW_SQL` | | Imprimir el SQL generado | `false` |
+| `AUTH_COOKIE_SECURE` | | Marca las cookies de sesión como `Secure`. Va en `true` en producción (HTTPS) | `false` |
+| `RATE_LIMIT_LOGIN_PER_IP` | | Logins por IP cada 10 minutos | `30` |
+| `RATE_LIMIT_LOGIN_FAILURES_PER_EMAIL` | | Logins fallidos por email cada 15 minutos | `5` |
+| `RATE_LIMIT_REGISTER_PER_IP` | | Registros por IP por hora | `10` |
+| `LEGAL_TERMS_VERSION` | | Versión de los Términos y la Política de privacidad que se guarda al registrarse. Tiene que coincidir con la fecha de `content/legal/es/` del front | `2026-12-05` |
 
 ✅ obligatoria · 🖼️ solo para subir imágenes
 
@@ -109,7 +114,7 @@ Ningún secreto tiene valor por defecto en `application.properties`. Si falta un
 
 Ningún endpoint otorga el rol `ADMIN`, a propósito: el registro siempre crea usuarios `USER`. Para el primer administrador:
 
-1. Registrá el usuario con `POST /auth/register`.
+1. Registrá el usuario con `POST /auth/register` (con `acceptTerms: true`).
 2. Promovelo en la base, por ejemplo desde MySQL Workbench conectado a `127.0.0.1:3307`:
 
    ```sql
@@ -123,14 +128,13 @@ Ningún endpoint otorga el rol `ADMIN`, a propósito: el registro siempre crea u
 ## 🧪 Build y tests
 
 ```bash
-./mvnw clean package                                          # compila, testea y genera el .jar
-java -jar target/GoblinMaster-0.0.1-SNAPSHOT.jar
-
-./mvnw test -Dtest='CampaignAccessServiceTest,CharacterServiceTest'   # tests unitarios, sin base de datos
-./mvnw -DskipTests package                                    # compilar sin tests
+./mvnw test                     # tests unitarios (*Test), sin base de datos
+./mvnw verify                   # unitarios + integración (*IT) + cobertura JaCoCo; necesita Docker
+./mvnw -DskipTests package      # solo el .jar
+java -jar target/goblinmaster-0.0.1-SNAPSHOT.jar
 ```
 
-`GoblinMasterApplicationTests` levanta el contexto completo, así que necesita MySQL corriendo y el `.env` completo.
+Los tests de integración levantan un MySQL 8.0 vacío con Testcontainers y aplican todas las migraciones, así que no usan la base de desarrollo ni el `.env`. La cobertura queda en `target/site/jacoco-merged/`. La matriz de casos y los resultados están en [`docs/testing.md`](docs/testing.md).
 
 ## 📁 Estructura
 
@@ -223,11 +227,24 @@ sequenceDiagram
     participant DB as MySQL
     C->>A: POST /auth/login
     A->>DB: verifica credenciales
-    A-->>C: { token, user }
-    C->>A: GET /api/... (Authorization: Bearer token)
-    A->>DB: lee rol y estado del usuario
-    A-->>C: 200 · 401 sin token válido · 403 sin permiso
+    A-->>C: { user } + cookies gm_session (HttpOnly), gm_auth y XSRF-TOKEN
+    C->>A: GET /api/... (cookie gm_session)
+    C->>A: POST/PUT/PATCH/DELETE (cookie + cabecera X-XSRF-TOKEN)
+    A->>DB: lee rol, estado y token_version del usuario
+    A-->>C: 200 · 401 sin sesión válida · 403 sin permiso o sin CSRF
 ```
+
+- **Sesión en cookie.** El JWT viaja en la cookie `gm_session` (`HttpOnly`, `SameSite=Lax`, `Secure` con `AUTH_COOKIE_SECURE=true`), así que el JavaScript del navegador no lo puede leer. `gm_auth=1` solo le avisa al front que hay sesión. Para Postman y los tests sigue valiendo `Authorization: Bearer <token>`: el token se copia de la cookie.
+- **CSRF.** Con la cookie de sesión, toda escritura exige la cabecera `X-XSRF-TOKEN` con el valor de la cookie `XSRF-TOKEN` (patrón *double submit*). Las peticiones con Bearer no lo necesitan.
+- **Revocación.** El JWT lleva `tv` (`users.token_version`). `POST /auth/logout` y la baja de cuenta lo incrementan, así que la sesión se cierra en todos los dispositivos.
+- **Límite de intentos.** Login y registro responden `429` con `Retry-After` si se pasa el límite por IP o por email (en memoria; con varias instancias habría que llevarlo a Redis). La IP sale de `X-Forwarded-For`, así que el backend no debe quedar expuesto directo a Internet.
+
+- **Cabeceras de seguridad.** Toda respuesta lleva `Content-Security-Policy: default-src 'none'; frame-ancestors 'none'`, `X-Content-Type-Options`, `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`, `Permissions-Policy` y `Cache-Control: no-store`; HSTS en las respuestas por https.
+- **CORS.** Solo se aceptan los orígenes de `CORS_ALLOWED_ORIGINS`. Una escritura con otro `Origin` recibe `403`.
+
+El informe completo (base de datos, cabeceras, dependencias y matriz de amenazas) está en [`docs/seguridad.md`](docs/seguridad.md).
+
+**Legal:** los borradores de términos, privacidad, cookies, propiedad intelectual (Paizo, OGL, licencias), normas de la comunidad y baja de cuenta están en el front (`content/legal/es/`, publicados en `/legal`). La investigación, las fuentes y los bloqueantes antes de publicar están en [`docs/legal.md`](docs/legal.md).
 
 - **El rol se lee de la base en cada petición**, no del token. Un usuario desactivado pierde el acceso aunque su token siga vigente.
 - El login responde siempre "Credenciales inválidas", así no revela si el email existe.
@@ -282,16 +299,20 @@ Todas las respuestas de error usan el mismo cuerpo. `message` y `fieldErrors` vi
 
 | Método | Ruta | Acceso |
 |---|---|---|
-| `POST` | `/auth/register` | 🌐 |
+| `POST` | `/auth/register` | 🌐 `{username, email, password, acceptTerms}`: sin `acceptTerms: true` responde 400. Guarda la versión aceptada y la fecha |
 | `POST` | `/auth/login` | 🌐 |
+| `POST` | `/auth/logout` (cierra la sesión en todos los dispositivos y borra las cookies) | 🌐 |
 | `GET` | `/auth/me` | 🔑 |
 | `GET` `PATCH` | `/api/users/me` | 🔑 |
+| `DELETE` | `/api/users/me` (`{ "password": "…" }`): baja de la propia cuenta, ver abajo | 🔑 |
 | `POST` | `/api/users/me/avatar` (multipart `file`) | 🔑 |
 | `PATCH` | `/api/users/me/preferences` (`{ "locale": "es" \| "en" }`) | 🔑 |
 | `GET` | `/api/users`, `/api/users/all` | 👑 |
 | `POST` | `/api/users` | 👑 |
 | `DELETE` | `/api/users/{id}` | 👑 |
-| `POST` | `/api/users/{id}/restore` | 👑 |
+| `POST` | `/api/users/{id}/restore` (no aplica a cuentas dadas de baja por su titular) | 👑 |
+
+**Baja de cuenta.** Las campañas que dirige pasan al jugador más antiguo, o se archivan si no tienen jugadores. Su contenido casero se borra, también de las campañas. Sus personajes quedan como PNJ del director, y los que no están en ninguna campaña se borran (borrado lógico). La fila del usuario se anonimiza (`deleted-<id>@invalid`, `usuario-eliminado-<id>`), se desactiva y pierde la foto de Cloudinary.
 
 </details>
 
@@ -307,8 +328,10 @@ Todas las respuestas de error usan el mismo cuerpo. `message` y `fieldErrors` vi
 | `GET` | `/api/campaigns/{id}` | 👥 |
 | `PATCH` `DELETE` | `/api/campaigns/{id}` | 🏰 |
 | `POST` | `/api/campaigns/join` (`{ "code": "…" }`) | 🔑 |
-| `GET` | `/api/campaigns/{id}/members` | 👥 |
-| `POST` | `/api/campaigns/{id}/members` | 🏰 |
+| `GET` | `/api/campaigns/{id}/members` (el email solo aparece en la fila propia) | 👥 |
+| `POST` | `/api/campaigns/{id}/members` (`{ "userCode": "USR-…" }`) | 🏰 |
+| `POST` | `/api/campaigns/{id}/leave` (el director primero tiene que cederla) | 👥 |
+| `POST` | `/api/campaigns/{id}/join-code` (código nuevo; el anterior deja de valer) | 🏰 |
 | `DELETE` | `/api/campaigns/{id}/members/{userId}` | 🏰 |
 | `POST` | `/api/campaigns/{id}/transfer-owner` | 🏰 |
 | `GET` | `/api/campaigns/{id}/characters` | 👥 |
@@ -319,6 +342,8 @@ Todas las respuestas de error usan el mismo cuerpo. `message` y `fieldErrors` vi
 | `GET` | `/api/campaigns/{id}/xp-logs` | 👥 paginado |
 | `GET` | `/api/campaigns/{id}/xp-logs/by-participant/{userId}` | 👥 |
 | `POST` | `/api/campaigns/{id}/xp-logs` | 🏰 el autor sale del token |
+
+**Campañas archivadas:** son de solo lectura. Las escrituras (miembros, personajes, XP, contenido casero, portada, edición) responden `409` hasta que el director la reactive con `PATCH { "active": true }`.
 
 </details>
 
@@ -343,7 +368,7 @@ Todas las respuestas de error usan el mismo cuerpo. `message` y `fieldErrors` vi
 
 | Método | Ruta | Acceso |
 |---|---|---|
-| `GET` | `/api/magic/spells?q=&official=` | 🌐 sin sesión, o con `official=true`, devuelve solo los oficiales; con sesión agrega los propios |
+| `GET` | `/api/magic/spells?q=&official=&limit=` | 🌐 sin sesión, o con `official=true`, devuelve solo los oficiales; con sesión agrega los propios. Con `limit` (1 a 200) devuelve como máximo esa cantidad, primero los nombres que empiezan con `q`. La cabecera `X-Total-Count` trae siempre el total |
 | `GET` | `/api/magic/spells/{id}` | 🌐 (los caseros siguen las reglas de visibilidad) |
 | `GET` | `/api/magic/spells/by-class/{classId}` | 🌐 incluye el nivel por clase en `classLevels` |
 | `GET` | `/api/magic/spells/by-class/{classId}/level/{level}` | 🌐 |
@@ -420,7 +445,7 @@ Las rutas heredadas `/api/magic/spells/{id}/campaigns/{campaignId}` y `/api/magi
 </details>
 
 <details>
-<summary><b>Qué cambia de V45 a V49 (idiomas)</b></summary>
+<summary><b>Qué cambia de V45 a V52 (idiomas, sesión, restricciones y términos)</b></summary>
 
 <br>
 
@@ -431,6 +456,9 @@ Las rutas heredadas `/api/magic/spells/{id}/campaigns/{campaignId}` y `/api/magi
 | V47 | Escuelas, subescuelas y clases: `name` pasa a `name_es`, se agrega `name_en`, y las subescuelas ganan un `code` |
 | V48 | Agrega `GENERAL` a los tipos de dote |
 | V49 | `users.locale` (`es` por defecto) |
+| V50 | `users.token_version` (revocación de sesiones), `users.created_at` y `users.deleted_at` (baja de cuenta) |
+| V51 | Restricciones CHECK: iniciativa base entre -100 y 100, XP por sesión hasta 10.000.000 y `token_version` ≥ 0 |
+| V52 | `users.terms_accepted_at` y `users.terms_version`: constancia de la aceptación de los Términos y la Política de privacidad al registrarse |
 
 </details>
 

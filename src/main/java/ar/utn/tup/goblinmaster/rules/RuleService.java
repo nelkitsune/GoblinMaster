@@ -1,5 +1,6 @@
 package ar.utn.tup.goblinmaster.rules;
 
+import ar.utn.tup.goblinmaster.common.exception.BadRequestException;
 import ar.utn.tup.goblinmaster.campaigns.Campaign;
 import ar.utn.tup.goblinmaster.campaigns.CampaignAccessService;
 import ar.utn.tup.goblinmaster.common.exception.ForbiddenException;
@@ -113,10 +114,10 @@ public class RuleService {
     // ---------- Homebrew en campañas ----------
 
     public void enableInCampaign(Long ruleId, Long campaignId, Authentication auth) {
-        access.ensureOwner(campaignId, auth);
+        access.ensureOwnerOfActive(campaignId, auth);
         Campaign campaign = access.requireCampaign(campaignId);
         Rule r = rules.findById(ruleId).orElseThrow(RuleService::notFound);
-        if (r.getOwner() == null) throw new IllegalArgumentException(Messages.t("error.rule.enableOfficial"));
+        if (r.getOwner() == null) throw new BadRequestException(Messages.t("error.rule.enableOfficial"));
         if (!r.getOwner().getEmail().equals(auth.getName())) {
             throw new ForbiddenException(Messages.t("error.rule.enableNotOwner"));
         }
@@ -136,7 +137,7 @@ public class RuleService {
     }
 
     public void disableInCampaign(Long campaignId, Long ruleId, Authentication auth) {
-        access.ensureOwner(campaignId, auth);
+        access.ensureOwnerOfActive(campaignId, auth);
         campaignRules.deleteByCampaignIdAndRuleId(campaignId, ruleId);
     }
 
@@ -146,13 +147,12 @@ public class RuleService {
         return new NotFoundException(Messages.t("error.rule.notFound"));
     }
 
-    /** Reglas caseras: su autor. Reglas oficiales: ADMIN. */
+    /** Reglas caseras: su autor o ADMIN (moderación), igual que conjuros y dotes. Reglas oficiales: ADMIN. */
     private Rule requireEditable(Long id, Authentication auth) {
         User user = userService.requireActive(auth);
         Rule r = rules.findById(id).orElseThrow(RuleService::notFound);
-        boolean allowed = r.getOwner() == null
-                ? UserService.isAdmin(user)
-                : r.getOwner().getId().equals(user.getId());
+        boolean admin = UserService.isAdmin(user);
+        boolean allowed = r.getOwner() == null ? admin : (admin || r.getOwner().getId().equals(user.getId()));
         if (!allowed) throw new ForbiddenException(Messages.t("error.rule.forbidden"));
         return r;
     }
@@ -170,7 +170,7 @@ public class RuleService {
         for (Map.Entry<String, RuleTextDto> e : texts.entrySet()) {
             String description = e.getValue().description();
             if (description == null || description.isBlank()) {
-                throw new IllegalArgumentException(Messages.t("error.rule.descriptionRequired", e.getKey()));
+                throw new BadRequestException(Messages.t("error.rule.descriptionRequired", e.getKey()));
             }
         }
         r.getTranslations().keySet().retainAll(texts.keySet());

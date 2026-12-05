@@ -18,9 +18,25 @@ import java.util.List;
 public class UserController {
 
     private final UserService userService;
+    private final AccountDeletionService accountDeletion;
+    private final ar.utn.tup.goblinmaster.auth.security.AuthCookies cookies;
 
-    public UserController(UserService userService) {
+    public UserController(UserService userService, AccountDeletionService accountDeletion,
+                          ar.utn.tup.goblinmaster.auth.security.AuthCookies cookies) {
         this.userService = userService;
+        this.accountDeletion = accountDeletion;
+        this.cookies = cookies;
+    }
+
+    /**
+     * Baja de la propia cuenta, confirmada con la contraseña. Ver {@link AccountDeletionService}
+     * para qué pasa con las campañas, el contenido casero y los datos personales.
+     */
+    @DeleteMapping("/me")
+    public org.springframework.http.ResponseEntity<Void> deleteMe(
+            @Valid @RequestBody ar.utn.tup.goblinmaster.users.dto.DeleteAccountRequest req, Authentication auth) {
+        accountDeletion.deleteOwnAccount(auth, req.password());
+        return cookies.cleared(org.springframework.http.ResponseEntity.status(org.springframework.http.HttpStatus.NO_CONTENT)).build();
     }
 
     // ---- Perfil del usuario autenticado ----

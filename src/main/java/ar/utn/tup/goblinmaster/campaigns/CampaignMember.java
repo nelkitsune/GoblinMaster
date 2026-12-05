@@ -12,10 +12,10 @@ public class CampaignMember {
     @Id @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
-    @ManyToOne(optional=false) @JoinColumn(name="campaign_id")
+    @ManyToOne(optional=false, fetch = FetchType.LAZY) @JoinColumn(name="campaign_id")
     private Campaign campaign;
 
-    @ManyToOne(optional=false) @JoinColumn(name="user_id")
+    @ManyToOne(optional=false, fetch = FetchType.LAZY) @JoinColumn(name="user_id")
     private User user;
 
     @Enumerated(EnumType.STRING)

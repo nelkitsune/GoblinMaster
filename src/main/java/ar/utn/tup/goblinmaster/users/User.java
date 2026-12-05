@@ -47,8 +47,28 @@ public class User {
     @Builder.Default
     private String locale = "es";
 
+    /** Se incrementa para invalidar todos los JWT emitidos antes (logout, baja). */
+    @Column(name = "token_version", nullable = false)
+    @Builder.Default
+    private int tokenVersion = 0;
+
+    @Column(name = "created_at", nullable = false, updatable = false)
+    private java.time.Instant createdAt;
+
+    /** Fecha de baja: la cuenta queda anonimizada y no puede volver a iniciar sesión. */
+    @Column(name = "deleted_at")
+    private java.time.Instant deletedAt;
+
+    /** Cuándo aceptó los Términos y la Política de privacidad, y qué versión (null: sin constancia). */
+    @Column(name = "terms_accepted_at")
+    private java.time.Instant termsAcceptedAt;
+
+    @Column(name = "terms_version", length = 20)
+    private String termsVersion;
+
     @PrePersist
     void prePersist() {
+        if (this.createdAt == null) this.createdAt = java.time.Instant.now();
         // Generar un código único tipo USR-XXXXXXXX (hex de UUID truncado)
         if (this.userCode == null || this.userCode.isBlank()) {
             String rand = java.util.UUID.randomUUID().toString().replace("-", "").substring(0, 8).toUpperCase();

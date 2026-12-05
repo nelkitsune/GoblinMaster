@@ -23,6 +23,6 @@ public class SpellTextDto {
     @Size(max = 1024, message = "{validation.field.size}") private String focusDesc;
     @Size(max = 1024, message = "{validation.field.size}") private String divineFocusDesc;
     @Size(max = 512, message = "{validation.summary.size}") private String summary;
-    private String description;
+    @Size(max = 50000, message = "{validation.field.size}") private String description;
     @Size(max = 255, message = "{validation.field.size}") private String source;
 }

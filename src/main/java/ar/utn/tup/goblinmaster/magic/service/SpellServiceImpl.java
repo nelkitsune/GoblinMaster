@@ -1,5 +1,6 @@
 package ar.utn.tup.goblinmaster.magic.service;
 
+import ar.utn.tup.goblinmaster.common.exception.BadRequestException;
 import ar.utn.tup.goblinmaster.campaigns.Campaign;
 import ar.utn.tup.goblinmaster.campaigns.CampaignAccessService;
 import ar.utn.tup.goblinmaster.common.exception.ForbiddenException;
@@ -11,6 +12,7 @@ import ar.utn.tup.goblinmaster.common.i18n.TranslationInput;
 import ar.utn.tup.goblinmaster.magic.dto.SpellListItem;
 import ar.utn.tup.goblinmaster.magic.dto.SpellRequest;
 import ar.utn.tup.goblinmaster.magic.dto.SpellResponse;
+import ar.utn.tup.goblinmaster.magic.dto.SpellSearchResult;
 import ar.utn.tup.goblinmaster.magic.dto.SpellTextDto;
 import ar.utn.tup.goblinmaster.magic.entity.*;
 import ar.utn.tup.goblinmaster.magic.mapper.SpellMapper;
@@ -23,7 +25,10 @@ import org.springframework.security.core.Authentication;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.text.Normalizer;
+import java.util.Comparator;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.stream.Collectors;
 
@@ -98,14 +103,38 @@ public class SpellServiceImpl implements SpellService {
      */
     @Override
     @Transactional(readOnly = true)
-    public List<SpellListItem> search(String q, Boolean official, Authentication auth) {
+    public SpellSearchResult search(String q, Boolean official, Integer limit, Authentication auth) {
         String pattern = SearchPattern.contains(q);
         String lang = AppLocale.current();
         boolean authenticated = auth != null && !(auth instanceof AnonymousAuthenticationToken);
         List<Spell> spells = Boolean.TRUE.equals(official) || !authenticated
                 ? spellRepo.searchOfficial(pattern, lang)
                 : spellRepo.searchOfficialAndOwn(pattern, auth.getName(), lang);
-        return toListItems(spells, lang);
+        if (limit == null) return new SpellSearchResult(toListItems(spells, lang), spells.size());
+
+        // Con tope: primero los nombres que empiezan con lo buscado (en cualquier idioma, sin
+        // acentos); el orden alfabético de la consulta se mantiene dentro de cada grupo. Solo se
+        // arman los ítems que se devuelven.
+        int max = Math.min(Math.max(limit, 1), MAX_SEARCH_LIMIT);
+        String prefix = fold(q);
+        List<Spell> page = spells.stream()
+                .sorted(Comparator.comparingInt(s -> startsWith(s, prefix) ? 0 : 1))
+                .limit(max)
+                .toList();
+        return new SpellSearchResult(toListItems(page, lang), spells.size());
+    }
+
+    private static boolean startsWith(Spell s, String prefix) {
+        if (prefix.isEmpty()) return false;
+        return s.getTranslations().values().stream().anyMatch(t -> fold(t.getName()).startsWith(prefix));
+    }
+
+    /** Minúsculas y sin acentos, para comparar "bola" con "Bóla". */
+    private static String fold(String text) {
+        if (text == null) return "";
+        return Normalizer.normalize(text.trim(), Normalizer.Form.NFD)
+                .replaceAll("\\p{M}", "")
+                .toLowerCase(Locale.ROOT);
     }
 
     @Override
@@ -150,10 +179,10 @@ public class SpellServiceImpl implements SpellService {
 
     @Override
     public void enableInCampaign(Long spellId, Long campaignId, Authentication auth) {
-        access.ensureOwner(campaignId, auth);
+        access.ensureOwnerOfActive(campaignId, auth);
         Campaign campaign = access.requireCampaign(campaignId);
         Spell s = spellRepo.findById(spellId).orElseThrow(SpellServiceImpl::notFound);
-        if (s.getOwner() == null) throw new IllegalArgumentException(Messages.t("error.spell.enableOfficial"));
+        if (s.getOwner() == null) throw new BadRequestException(Messages.t("error.spell.enableOfficial"));
         if (!s.getOwner().getEmail().equals(auth.getName())) {
             throw new ForbiddenException(Messages.t("error.spell.enableNotOwner"));
         }
@@ -174,7 +203,7 @@ public class SpellServiceImpl implements SpellService {
 
     @Override
     public void disableInCampaign(Long campaignId, Long spellId, Authentication auth) {
-        access.ensureOwner(campaignId, auth);
+        access.ensureOwnerOfActive(campaignId, auth);
         campaignSpellRepo.deleteByCampaignIdAndSpellId(campaignId, spellId);
     }
 
@@ -209,13 +238,13 @@ public class SpellServiceImpl implements SpellService {
 
     private void applyFields(Spell s, SpellRequest req) {
         SpellSchool school = schoolRepo.findByCode(req.getSchoolCode())
-                .orElseThrow(() -> new IllegalArgumentException(Messages.t("error.spell.schoolNotFound")));
+                .orElseThrow(() -> new BadRequestException(Messages.t("error.spell.schoolNotFound")));
         s.setSchool(school);
         if (req.getSubschoolId() != null) {
             SpellSubschool sub = subschoolRepo.findById(req.getSubschoolId())
-                    .orElseThrow(() -> new IllegalArgumentException(Messages.t("error.spell.subschoolNotFound")));
+                    .orElseThrow(() -> new BadRequestException(Messages.t("error.spell.subschoolNotFound")));
             if (!sub.getSchool().getId().equals(school.getId())) {
-                throw new IllegalArgumentException(Messages.t("error.spell.subschoolMismatch"));
+                throw new BadRequestException(Messages.t("error.spell.subschoolMismatch"));
             }
             s.setSubschool(sub);
         } else {
@@ -242,7 +271,7 @@ public class SpellServiceImpl implements SpellService {
         sclRepo.flush();
         for (Map.Entry<String, Integer> e : classLevels.entrySet()) {
             SpellClass sc = classRepo.findByCode(e.getKey())
-                    .orElseThrow(() -> new IllegalArgumentException(Messages.t("error.spell.classNotFound", e.getKey())));
+                    .orElseThrow(() -> new BadRequestException(Messages.t("error.spell.classNotFound", e.getKey())));
             SpellClassLevel rel = new SpellClassLevel();
             rel.setId(new SpellClassLevelId(s.getId(), sc.getId()));
             rel.setSpell(s);

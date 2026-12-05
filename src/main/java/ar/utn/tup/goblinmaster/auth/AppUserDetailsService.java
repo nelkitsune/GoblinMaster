@@ -25,12 +25,16 @@ public class AppUserDetailsService implements UserDetailsService {
     public UserDetails loadUserByUsername(String email) throws UsernameNotFoundException {
         User u = repo.findByEmail(email)
                 .orElseThrow(() -> new UsernameNotFoundException(Messages.t("error.user.notFound")));
+        return toDetails(u);
+    }
 
+    /** Usuario de Spring Security. Una cuenta inactiva o dada de baja queda deshabilitada. */
+    public static UserDetails toDetails(User u) {
         return org.springframework.security.core.userdetails.User
                 .withUsername(u.getEmail())
                 .password(u.getPassword())
                 .roles(u.getRole().name())
-                .disabled(!u.isActive())
+                .disabled(!u.isActive() || u.getDeletedAt() != null)
                 .build();
     }
 }

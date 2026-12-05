@@ -12,8 +12,8 @@ import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.Authentication;
-import org.springframework.security.core.userdetails.UserDetails;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 @Service
 public class AuthService {
@@ -21,20 +21,25 @@ public class AuthService {
     private final UserService userService;
     private final UserRepository users;
     private final AuthenticationManager authManager;
-    private final AppUserDetailsService userDetailsService;
     private final JwtService jwt;
+    private final String termsVersion;
 
     public AuthService(UserService userService, UserRepository users, AuthenticationManager authManager,
-                       AppUserDetailsService userDetailsService, JwtService jwt) {
+                       JwtService jwt,
+                       @org.springframework.beans.factory.annotation.Value("${app.legal.terms-version}") String termsVersion) {
         this.userService = userService;
         this.users = users;
         this.authManager = authManager;
-        this.userDetailsService = userDetailsService;
         this.jwt = jwt;
+        this.termsVersion = termsVersion;
     }
 
-    public AuthResponse register(RegisterRequest req) {
-        User u = userService.createUser(req.username(), req.email(), req.password());
+    /** Sesión recién abierta: el token va a la cookie y el usuario al cuerpo de la respuesta. */
+    public record Session(String token, AuthResponse body) {}
+
+    public Session register(RegisterRequest req) {
+        // RegisterRequest exige acceptTerms = true: se guarda qué versión aceptó y cuándo.
+        User u = userService.createUser(req.username(), req.email(), req.password(), termsVersion);
         return buildResponse(u);
     }
 
@@ -42,8 +47,8 @@ public class AuthService {
      * Valida credenciales. Email inexistente, contraseña incorrecta y cuenta inactiva
      * devuelven el mismo error para no revelar qué cuentas existen.
      */
-    public AuthResponse login(LoginRequest req) {
-        String email = req.email().trim();
+    public Session login(LoginRequest req) {
+        String email = req.email().trim().toLowerCase(java.util.Locale.ROOT);
         Authentication authentication = authManager.authenticate(
                 new UsernamePasswordAuthenticationToken(email, req.password()));
         User u = users.findByEmail(authentication.getName())
@@ -51,9 +56,25 @@ public class AuthService {
         return buildResponse(u);
     }
 
-    private AuthResponse buildResponse(User u) {
-        UserDetails details = userDetailsService.loadUserByUsername(u.getEmail());
-        String token = jwt.generateToken(details, u.getRole().name());
-        return new AuthResponse(token, UserMapper.toDto(u));
+    /**
+     * Cierra la sesión en todos los dispositivos: al incrementar la versión de sesión, los JWT
+     * emitidos antes dejan de valer aunque no hayan vencido.
+     */
+    @Transactional
+    public void logoutEverywhere(Authentication auth) {
+        if (auth == null || !auth.isAuthenticated()) return;
+        users.findByEmail(auth.getName()).ifPresent(u -> {
+            u.setTokenVersion(u.getTokenVersion() + 1);
+            users.save(u);
+        });
+    }
+
+    public long sessionDurationMs() {
+        return jwt.getExpirationMs();
+    }
+
+    private Session buildResponse(User u) {
+        String token = jwt.generateToken(u.getEmail(), u.getRole().name(), u.getTokenVersion());
+        return new Session(token, new AuthResponse(UserMapper.toDto(u)));
     }
 }

@@ -1,5 +1,6 @@
 package ar.utn.tup.goblinmaster.campaigns.xplog.service;
 
+import ar.utn.tup.goblinmaster.common.exception.BadRequestException;
 import ar.utn.tup.goblinmaster.common.i18n.Messages;
 import ar.utn.tup.goblinmaster.campaigns.CampaignAccessService;
 import ar.utn.tup.goblinmaster.campaigns.xplog.dto.CreateSessionXpLogRequest;
@@ -30,10 +31,10 @@ public class SessionXpLogService {
     }
 
     public SessionXpLogResponse createLog(Long campaignId, CreateSessionXpLogRequest req, Authentication auth) {
-        access.ensureOwner(campaignId, auth);
+        access.ensureOwnerOfActive(campaignId, auth);
         User author = userService.requireActive(auth);
         if (SessionXpLogMapper.parseParticipantsText(req.participantsText()).isEmpty()) {
-            throw new IllegalArgumentException(Messages.t("validation.xp.participants.required"));
+            throw new BadRequestException(Messages.t("validation.xp.participants.required"));
         }
         SessionXpLog saved = repo.save(SessionXpLogMapper.toEntity(req, campaignId, author.getId()));
         return SessionXpLogMapper.toResponse(saved);

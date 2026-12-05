@@ -1,5 +1,6 @@
 package ar.utn.tup.goblinmaster.users;
 
+import ar.utn.tup.goblinmaster.common.exception.BadRequestException;
 import ar.utn.tup.goblinmaster.common.i18n.Messages;
 import ar.utn.tup.goblinmaster.common.i18n.AppLocale;
 import ar.utn.tup.goblinmaster.common.exception.ConflictException;
@@ -52,6 +53,14 @@ public class UserService {
     /** Crea un usuario con rol USER validando que email y username sean únicos. */
     @Transactional
     public User createUser(String username, String email, String rawPassword) {
+        return createUser(username, email, rawPassword, null);
+    }
+
+    /**
+     * Crea una cuenta. Con {@code termsVersion} deja constancia de que el usuario aceptó esa versión
+     * de los Términos y la Política de privacidad (registro propio); un ADMIN crea cuentas sin ella.
+     */
+    public User createUser(String username, String email, String rawPassword, String termsVersion) {
         String normalizedEmail = email.trim().toLowerCase();
         String normalizedUsername = username.trim();
         if (repo.findByEmail(normalizedEmail).isPresent()) {
@@ -68,6 +77,8 @@ public class UserService {
                 .userCode(generateUniqueUserCode())
                 // El idioma con el que se registró (el de la interfaz en ese momento).
                 .locale(AppLocale.current())
+                .termsVersion(termsVersion)
+                .termsAcceptedAt(termsVersion == null ? null : java.time.Instant.now())
                 .build();
         return repo.save(u);
     }
@@ -115,7 +126,7 @@ public class UserService {
         User u = repo.findByIdAndActiveTrue(id)
                 .orElseThrow(() -> new UserNotFoundException(Messages.t("error.user.notFound")));
         if (u.getId().equals(requester.getId())) {
-            throw new IllegalArgumentException(Messages.t("error.user.deactivateSelf"));
+            throw new BadRequestException(Messages.t("error.user.deactivateSelf"));
         }
         u.setActive(false);
         repo.save(u);
@@ -124,6 +135,8 @@ public class UserService {
     @Transactional
     public User restore(Long id) {
         User u = repo.findById(id).orElseThrow(() -> new UserNotFoundException(Messages.t("error.user.notFound")));
+        // Una cuenta dada de baja por su titular está anonimizada: no se puede reactivar.
+        if (u.getDeletedAt() != null) throw new UserNotFoundException(Messages.t("error.user.notFound"));
         u.setActive(true);
         return repo.save(u);
     }

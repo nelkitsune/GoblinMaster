@@ -1,5 +1,7 @@
 package ar.utn.tup.goblinmaster.config;
 
+import ar.utn.tup.goblinmaster.auth.security.AuthCookies;
+import ar.utn.tup.goblinmaster.auth.security.CsrfCookieFilter;
 import ar.utn.tup.goblinmaster.auth.security.JsonSecurityHandlers;
 import ar.utn.tup.goblinmaster.auth.security.JwtAuthenticationFilter;
 import org.springframework.beans.factory.annotation.Value;
@@ -18,6 +20,12 @@ import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
+import org.springframework.security.web.authentication.session.NullAuthenticatedSessionStrategy;
+import org.springframework.security.web.authentication.www.BasicAuthenticationFilter;
+import org.springframework.security.web.csrf.CookieCsrfTokenRepository;
+import org.springframework.security.web.header.writers.ReferrerPolicyHeaderWriter;
+import org.springframework.security.web.header.writers.StaticHeadersWriter;
+import org.springframework.security.web.csrf.CsrfTokenRequestAttributeHandler;
 import org.springframework.web.cors.CorsConfiguration;
 import org.springframework.web.cors.CorsConfigurationSource;
 import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
@@ -29,6 +37,11 @@ import static org.springframework.security.config.Customizer.withDefaults;
 
 /**
  * Seguridad HTTP: API sin estado con JWT.
+ *
+ * El navegador manda el JWT en la cookie HttpOnly {@code gm_session}. Como una cookie viaja sola,
+ * las peticiones que la traen exigen además el token CSRF (patrón "double submit": cookie
+ * {@code XSRF-TOKEN} legible por el front y header {@code X-XSRF-TOKEN}). Las peticiones sin
+ * cookie de sesión (anónimas o con "Authorization: Bearer") no lo necesitan.
  *
  * Contenido oficial (conjuros, dotes, reglas) es de lectura pública; el resto requiere
  * sesión. Las reglas finas (dueño de campaña, dueño de homebrew, ADMIN) se validan en
@@ -43,7 +56,23 @@ public class SecurityConfig {
                                            JwtAuthenticationFilter jwtFilter,
                                            JsonSecurityHandlers handlers) throws Exception {
         http.cors(withDefaults());
-        http.csrf(csrf -> csrf.disable());
+        // Spring ya manda nosniff, X-Frame-Options DENY, Cache-Control no-store y HSTS (solo en
+        // https). La API devuelve JSON, nunca HTML: su CSP no permite cargar nada.
+        http.headers(headers -> headers
+                .contentSecurityPolicy(csp -> csp.policyDirectives("default-src 'none'; frame-ancestors 'none'"))
+                .referrerPolicy(ref -> ref.policy(ReferrerPolicyHeaderWriter.ReferrerPolicy.NO_REFERRER))
+                .httpStrictTransportSecurity(hsts -> hsts.includeSubDomains(true).maxAgeInSeconds(31_536_000))
+                .addHeaderWriter(new StaticHeadersWriter("Permissions-Policy",
+                        "camera=(), microphone=(), geolocation=(), payment=(), usb=()")));
+        http.csrf(csrf -> csrf
+                .csrfTokenRepository(CookieCsrfTokenRepository.withHttpOnlyFalse())
+                .csrfTokenRequestHandler(new CsrfTokenRequestAttributeHandler())
+                // Sin sesión de servidor, cada petición autenticada contaría como un "login" nuevo y
+                // Spring rotaría (borraría) el token CSRF en todas las respuestas.
+                .sessionAuthenticationStrategy(new NullAuthenticatedSessionStrategy())
+                .ignoringRequestMatchers(request -> AuthCookies.readSession(request) == null)
+                .ignoringRequestMatchers("/auth/login", "/auth/register"));
+        http.addFilterAfter(new CsrfCookieFilter(), BasicAuthenticationFilter.class);
         http.sessionManagement(sm -> sm.sessionCreationPolicy(SessionCreationPolicy.STATELESS));
         http.exceptionHandling(ex -> ex
                 .authenticationEntryPoint(handlers.authenticationEntryPoint())
@@ -52,7 +81,7 @@ public class SecurityConfig {
         http.authorizeHttpRequests(auth -> auth
                 .requestMatchers("/error").permitAll()
                 .requestMatchers(HttpMethod.OPTIONS, "/**").permitAll()
-                .requestMatchers(HttpMethod.POST, "/auth/login", "/auth/register").permitAll()
+                .requestMatchers(HttpMethod.POST, "/auth/login", "/auth/register", "/auth/logout").permitAll()
 
                 // Rutas de lectura que dependen del usuario: requieren sesión aunque sean GET.
                 .requestMatchers(HttpMethod.GET,
@@ -105,7 +134,7 @@ public class SecurityConfig {
                 .filter(s -> !s.isEmpty())
                 .toList());
         config.setAllowedMethods(List.of("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"));
-        config.setAllowedHeaders(List.of("Authorization", "Content-Type", "Accept-Language"));
+        config.setAllowedHeaders(List.of("Authorization", "Content-Type", "Accept-Language", "X-XSRF-TOKEN"));
         config.setAllowCredentials(true);
 
         UrlBasedCorsConfigurationSource source = new UrlBasedCorsConfigurationSource();

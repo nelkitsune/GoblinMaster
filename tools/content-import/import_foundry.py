@@ -718,8 +718,13 @@ def write_attribution(path: str, ogl_text: str | None):
                 f"commit `{ES_COMMIT}`. Licencia GPLv3.\n\n")
         f.write("El texto de las reglas es Open Game Content bajo la Open Game License 1.0a. "
                 "Pathfinder es una marca de Paizo Inc.; Goblin Master no está afiliado ni avalado por Paizo.\n\n")
-        f.write("This project uses trademarks and/or copyrights owned by Paizo Inc., used under Paizo's "
-                "Community Use Policy. It is not published, endorsed, or specifically approved by Paizo.\n\n")
+        # Aviso textual que exige la Community Use Policy de Paizo (versión del 22/08/2024).
+        f.write("Goblin Master uses trademarks and/or copyrights owned by Paizo Inc., used under Paizo's "
+                "Community Use Policy (paizo.com/licenses/communityuse). We are expressly prohibited from charging "
+                "you to use or access this content. Goblin Master is not published, endorsed, or specifically "
+                "approved by Paizo. For more information about Paizo Inc. and Paizo products, visit paizo.com.\n\n")
+        f.write("La sección 15 de abajo es la que trae la fuente y está incompleta: faltan los avisos de los libros "
+                "fuente (ver docs/legal.md).\n\n")
         if ogl_text:
             f.write("## Open Game License 1.0a\n\n```text\n" + ogl_text.strip() + "\n```\n")
 

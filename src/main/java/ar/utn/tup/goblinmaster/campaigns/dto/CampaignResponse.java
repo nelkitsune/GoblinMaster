@@ -9,7 +9,6 @@ public record CampaignResponse(
         String description,
         boolean active,
         Long ownerId,
-        String ownerEmail,
         String game_system,
         String setting,
         String imageUrl,
