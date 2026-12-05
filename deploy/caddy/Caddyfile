@@ -1,0 +1,18 @@
+# Caddy obtiene y renueva el certificado HTTPS solo (Let's Encrypt) para el dominio de DOMAIN.
+# Con DOMAIN=localhost usa una CA interna (certificado de prueba): sirve para probar en local.
+{
+	email {$ACME_EMAIL}
+}
+
+{$DOMAIN} {
+	encode zstd gzip
+
+	# Caddy reemplaza el X-Forwarded-For que mande el cliente por su IP real: el límite de
+	# intentos del backend cuenta por esa IP y no se puede engañar con una cabecera falsa.
+	reverse_proxy web:3000
+
+	log {
+		output stdout
+		format json
+	}
+}

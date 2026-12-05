@@ -1,0 +1,59 @@
+# Variables de entorno
+
+Referencia de todas las variables del proyecto (Fase 8, 2026-12-05). Ninguna se versiona con su valor real: en desarrollo van en `GoblinMaster/.env` (plantilla `.env.example`) y en producción en `deploy/.env.production` (plantilla `deploy/.env.production.example`). Cómo se despliega: [`despliegue.md`](despliegue.md).
+
+**Leyenda:** **S** = secreto (nunca a un repositorio, log ni captura) · **Oblig.** = sin ella no arranca.
+
+## Backend (Spring Boot)
+
+| Variable | Oblig. | S | Por defecto | Qué hace |
+|---|---|---|---|---|
+| `SPRING_PROFILES_ACTIVE` | Prod. | | — | `prod` activa `application-prod.properties`: cookies `Secure`, logs JSON, cabeceras del proxy, sin valores por defecto inseguros |
+| `DB_URL` | En `prod` | | Desarrollo: `localhost:3307` sin SSL | URL JDBC. En producción con `sslMode=REQUIRED` (el compose la arma sola) |
+| `DB_USERNAME` | Sí | | — | Usuario de MySQL de la aplicación (no `root`) |
+| `DB_PASSWORD` | Sí | **S** | — | Su contraseña |
+| `JWT_SECRET` | Sí | **S** | — | Firma las sesiones (HS256). Al menos 32 bytes al azar. Cambiarlo cierra todas las sesiones |
+| `JWT_EXPIRATION_MS` | | | `3600000` (1 h) | Duración de la sesión |
+| `CLOUDINARY_CLOUD_NAME` | Sí | | — | Cuenta de Cloudinary (avatares e imágenes de campaña) |
+| `CLOUDINARY_API_KEY` | Sí | **S** | — | Credencial de Cloudinary |
+| `CLOUDINARY_API_SECRET` | Sí | **S** | — | Credencial de Cloudinary |
+| `CORS_ALLOWED_ORIGINS` | En `prod` | | `http://localhost:3000` | Origen público del front (separados por coma). Hace falta también en producción: el proxy de Next reenvía el `Origin` del navegador |
+| `AUTH_COOKIE_SECURE` | | | `false` (`true` en `prod`) | Marca `gm_session`, `gm_auth` y `XSRF-TOKEN` como `Secure` |
+| `LEGAL_TERMS_VERSION` | | | `2026-12-05` | Versión de los Términos que se guarda al registrarse. Tiene que coincidir con la fecha de los documentos legales |
+| `RATE_LIMIT_LOGIN_PER_IP` | | | `30` | Inicios de sesión por IP cada 10 min |
+| `RATE_LIMIT_LOGIN_FAILURES_PER_EMAIL` | | | `5` | Intentos fallidos por email cada 15 min |
+| `RATE_LIMIT_REGISTER_PER_IP` | | | `10` | Registros por IP por hora |
+| `SERVER_PORT` | | | `8080` | Puerto del backend |
+| `JPA_SHOW_SQL` | | | `false` | Muestra el SQL en el log (solo desarrollo; en `prod` siempre `false`) |
+| `JAVA_TOOL_OPTIONS` | | | vacío | Opciones de la JVM, por ejemplo `-XX:MaxRAMPercentage=60` |
+
+## Frontend (Next.js)
+
+| Variable | Cuándo | Por defecto | Qué hace |
+|---|---|---|---|
+| `BACKEND_URL` | Al compilar **y** al arrancar | `http://localhost:8080` | Destino de los `rewrites` de `/api` y `/auth`. En el compose, `http://api:8080` (argumento del build) |
+| `NEXT_STANDALONE` | Al compilar | — | `1` genera la salida `standalone` (lo usa el Dockerfile) |
+| `NEXT_DIST_DIR` | Al compilar | `.next` | Carpeta del build (los E2E usan `.next-e2e`) |
+| `PORT`, `HOSTNAME` | Al arrancar | `3000`, `0.0.0.0` en la imagen | Dónde escucha el servidor standalone |
+
+El front no tiene secretos: todo lo sensible lo maneja el backend.
+
+## Compose de producción (`deploy/.env.production`)
+
+Además de las del backend:
+
+| Variable | Oblig. | S | Por defecto | Qué hace |
+|---|---|---|---|---|
+| `DOMAIN` | Sí | | — | Dominio público. Caddy pide el certificado para él y arma `CORS_ALLOWED_ORIGINS=https://<DOMAIN>` |
+| `ACME_EMAIL` | Sí | | — | Email para los avisos de Let's Encrypt |
+| `MYSQL_ROOT_PASSWORD` | Sí | **S** | — | Contraseña de `root` de MySQL (la usan `backup.sh` y `restore.sh` dentro del contenedor) |
+| `MYSQL_DATABASE` | | | `goblinmaster` | Nombre de la base |
+| `PUBLIC_ORIGIN` | | | `https://<DOMAIN>` | Solo si Caddy no usa el 443 (pruebas locales) |
+| `HTTP_PORT`, `HTTPS_PORT` | | | `80`, `443` | Puertos que publica Caddy |
+| `APP_VERSION` | | | `latest` | Etiqueta de las imágenes; permite volver a una anterior |
+| `COMPOSE_PROJECT_NAME` | | | `goblinmaster` | Nombre del proyecto (prefijo de contenedores y volúmenes) |
+| `BACKUP_RETENTION_DAYS` | | | `14` | Días que `backup.sh` guarda las copias |
+
+## Pruebas
+
+Los tests no usan ninguna de estas variables con valores reales: el perfil `test` (`src/test/resources/application-test.properties`) define secretos de prueba y Testcontainers levanta su propia base. Los E2E usan la base `gm_test` (ver `globinMasterFront/docs/testing.md`).

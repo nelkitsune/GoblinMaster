@@ -163,6 +163,15 @@
 
 Los casos SH-01, SH-02, SH-07 y SH-08 (CSP del front) están en `globinMasterFront/docs/testing.md`.
 
+### 2.9 Producción (Fase 8)
+
+| ID | Caso | Tipo | Esperado |
+|---|---|:-:|---|
+| PR-01 | `/actuator/health` (y `liveness`/`readiness`) responde sin sesión y sin detalles internos | I | 200 `UP`, sin `components` ni `db` |
+| PR-02 | El resto de Actuator no existe: `/actuator`, `/env`, `/beans`, `/heapdump` | I | 401 anónimo; 404 con sesión |
+| PR-03 | Con `app.auth.cookie-secure=true`, las tres cookies llevan `Secure`; `XSRF-TOKEN` además `SameSite=Lax` | I | Sí |
+| PR-04 | Compose de producción completo en local: HTTPS, puertos, TLS hacia MySQL, cookies, CSRF, `X-Forwarded-For` falso, importación, copias y restauración | Manual | Ver `docs/despliegue.md`, sección 12 |
+
 ## 3. Resultados
 
 ### 3.1 Corridas
@@ -176,6 +185,8 @@ Los casos SH-01, SH-02, SH-07 y SH-08 (CSP del front) están en `globinMasterFro
 | 2026-12-05 (Fase 5) | `./mvnw verify` | ✅ **37 unitarios + 70 de integración, 0 fallos**, con Spring Boot 3.5.16, jjwt 0.13.0 y V51 |
 | 2026-12-05 (Fase 6) | `./mvnw verify` | ✅ **37 unitarios + 73 de integración, 0 fallos** (CO-14 y PF-02). Prueba de control de PF-02: con `default_batch_fetch_size=1`, la lista de miembros pasa de 6 a 12 consultas y el test falla |
 | 2026-12-05 (Fase 7) | `./mvnw verify` | ✅ **37 unitarios + 74 de integración, 0 fallos** (AU-14, V52 aplicada sobre la base vacía) |
+| 2026-12-05 (Fase 8) | `./mvnw verify` | ✅ **37 unitarios + 77 de integración, 0 fallos** (PR-01..03, con Actuator) |
+| 2026-12-05 (Fase 8) | Compose de producción en local (PR-04) | ✅ Todas las comprobaciones de `docs/despliegue.md` §12 |
 
 | Clase | Tipo | Tests | Casos |
 |---|:-:|:-:|---|
@@ -193,8 +204,9 @@ Los casos SH-01, SH-02, SH-07 y SH-08 (CSP del front) están en `globinMasterFro
 | `CharacterIT` | I | 4 | PE-01..03 |
 | `ContentIT` | I | 16 | CO-01..14, CO-07b, CO-09b, DB-02, DB-03 |
 | `QueryCountIT` | I | 2 | PF-02 |
+| `ProductionConfigIT` | I | 3 | PR-01..03 |
 
-Las cantidades son las de la Fase 7.
+Las cantidades son las de la Fase 8.
 
 ### 3.2 Cobertura (JaCoCo, corrida completa)
 
@@ -205,6 +217,8 @@ Las cantidades son las de la Fase 7.
 | **Combinado** | **76,3 %** | **58,1 %** | **79,6 %** | **63,4 %** | **80,3 %** | **64,0 %** | **80,5 %** | **64,2 %** |
 
 Fase 7: solo unitarios 13,5 % de líneas y 18,1 % de ramas; solo integración 78,4 % y 54,8 %; **combinado 80,5 % y 64,1 %**.
+
+Fase 8: solo unitarios 13,5 % de líneas y 18,0 % de ramas; solo integración 78,5 % y 54,6 %; **combinado 80,6 % y 63,9 %**.
 
 ### 3.3 Fallos reales encontrados
 

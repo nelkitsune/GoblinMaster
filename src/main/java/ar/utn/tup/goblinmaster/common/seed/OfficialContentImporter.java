@@ -49,6 +49,9 @@ import java.util.zip.GZIPInputStream;
  * <p>
  * Solo corre si la aplicación arranca con {@code --import-official}:
  * <pre>./mvnw spring-boot:run -Dspring-boot.run.arguments=--import-official</pre>
+ * Con {@code --exit-after-import} además cierra la aplicación al terminar (código 0), para
+ * correrlo como tarea puntual en producción:
+ * <pre>docker compose run --rm api --import-official --exit-after-import</pre>
  * Cada registro se busca por {@code external_id}: si existe se actualiza y si no se crea, así que
  * se puede volver a correr sin duplicar nada. No toca el contenido casero de los usuarios.
  */
@@ -56,6 +59,7 @@ import java.util.zip.GZIPInputStream;
 public class OfficialContentImporter implements ApplicationRunner {
 
     public static final String OPTION = "import-official";
+    public static final String EXIT_OPTION = "exit-after-import";
     static final String RESOURCE = "seed/official-content.json.gz";
     private static final int CHUNK = 200;
     private static final Logger log = LoggerFactory.getLogger(OfficialContentImporter.class);
@@ -70,6 +74,13 @@ public class OfficialContentImporter implements ApplicationRunner {
     private final SpellClassLevelRepository classLevels;
     private final FeatsRepository feats;
     private final RuleRepository rules;
+    /** Para cerrar la aplicación con --exit-after-import (inyección por setter: no cambia el constructor). */
+    private org.springframework.context.ApplicationContext context;
+
+    @org.springframework.beans.factory.annotation.Autowired
+    void setApplicationContext(org.springframework.context.ApplicationContext context) {
+        this.context = context;
+    }
 
     public OfficialContentImporter(ObjectMapper mapper, TransactionTemplate tx, EntityManager em,
                                    SpellRepository spells, SpellSchoolRepository schools,
@@ -99,6 +110,10 @@ public class OfficialContentImporter implements ApplicationRunner {
         int r = importRules(content.rules());
         log.info("Contenido oficial importado en {} s: {} conjuros, {} dotes, {} reglas",
                 (System.currentTimeMillis() - start) / 1000, s, f, r);
+        if (args.containsOption(EXIT_OPTION) && context != null) {
+            // Si la importación falla, la excepción ya corta el arranque con un código distinto de 0.
+            System.exit(org.springframework.boot.SpringApplication.exit(context, () -> 0));
+        }
     }
 
     OfficialContent read() throws IOException {

@@ -136,6 +136,21 @@ java -jar target/goblinmaster-0.0.1-SNAPSHOT.jar
 
 Los tests de integración levantan un MySQL 8.0 vacío con Testcontainers y aplican todas las migraciones, así que no usan la base de desarrollo ni el `.env`. La cobertura queda en `target/site/jacoco-merged/`. La matriz de casos y los resultados están en [`docs/testing.md`](docs/testing.md).
 
+## 🚢 Producción
+
+> Todavía no se desplegó. Antes de publicar hay que resolver los bloqueantes legales de [`docs/legal.md`](docs/legal.md).
+
+- **Imagen:** `Dockerfile` multi-stage (compila con JDK 21, corre con JRE 21 y un usuario sin privilegios).
+- **Perfil `prod`** (`SPRING_PROFILES_ACTIVE=prod`, `application-prod.properties`):
+  - cookies `Secure`, logs en JSON (ECS) y cabeceras del proxy (`forward-headers-strategy=native`);
+  - apagado ordenado, sin detalles en los errores;
+  - `DB_URL` y `CORS_ALLOWED_ORIGINS` obligatorias.
+- **Actuator:** solo `/actuator/health` (con `liveness` y `readiness`), sin detalles. No es accesible desde afuera: Caddy solo publica el front.
+- **Despliegue de ejemplo** en `deploy/`: `docker-compose.prod.yml` con Caddy (HTTPS automático), front, backend y MySQL con TLS obligatorio; `backup.sh` y `restore.sh` para las copias.
+- **Importar el contenido oficial en producción:** `docker compose run --rm api --import-official --exit-after-import`.
+
+Guía completa (HTTPS, secretos, migraciones, actualización, rollback, monitoreo, logs y copias): [`docs/despliegue.md`](docs/despliegue.md). Todas las variables: [`docs/variables-entorno.md`](docs/variables-entorno.md).
+
 ## 📁 Estructura
 
 ```

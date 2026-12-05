@@ -138,6 +138,21 @@ java -jar target/goblinmaster-0.0.1-SNAPSHOT.jar
 
 Integration tests start an empty MySQL 8.0 with Testcontainers and apply every migration, so they use neither the development database nor `.env`. Coverage ends up in `target/site/jacoco-merged/`. The test matrix and results are in [`docs/testing.md`](docs/testing.md) (Spanish).
 
+## 🚢 Production
+
+> Not deployed yet. The legal blockers in [`docs/legal.md`](docs/legal.md) must be resolved before going public.
+
+- **Image:** multi-stage `Dockerfile` (builds with JDK 21, runs on JRE 21 as an unprivileged user).
+- **`prod` profile** (`SPRING_PROFILES_ACTIVE=prod`, `application-prod.properties`):
+  - `Secure` cookies, JSON (ECS) logs and proxy headers (`forward-headers-strategy=native`);
+  - graceful shutdown, no details in error responses;
+  - `DB_URL` and `CORS_ALLOWED_ORIGINS` are required.
+- **Actuator:** only `/actuator/health` (with `liveness` and `readiness`), without details. It is not reachable from outside: Caddy only exposes the front.
+- **Example deployment** in `deploy/`: `docker-compose.prod.yml` with Caddy (automatic HTTPS), front, backend and MySQL with mandatory TLS; `backup.sh` and `restore.sh` for backups.
+- **Importing the official content in production:** `docker compose run --rm api --import-official --exit-after-import`.
+
+Full guide (HTTPS, secrets, migrations, updates, rollback, monitoring, logs and backups): [`docs/despliegue.md`](docs/despliegue.md) (Spanish). All variables: [`docs/variables-entorno.md`](docs/variables-entorno.md) (Spanish).
+
 ## 📁 Project structure
 
 ```

@@ -54,7 +54,9 @@ public class SecurityConfig {
     @Bean
     public SecurityFilterChain filterChain(HttpSecurity http,
                                            JwtAuthenticationFilter jwtFilter,
-                                           JsonSecurityHandlers handlers) throws Exception {
+                                           JsonSecurityHandlers handlers,
+                                           @org.springframework.beans.factory.annotation.Value("${app.auth.cookie-secure}") boolean cookieSecure)
+            throws Exception {
         http.cors(withDefaults());
         // Spring ya manda nosniff, X-Frame-Options DENY, Cache-Control no-store y HSTS (solo en
         // https). La API devuelve JSON, nunca HTML: su CSP no permite cargar nada.
@@ -64,8 +66,12 @@ public class SecurityConfig {
                 .httpStrictTransportSecurity(hsts -> hsts.includeSubDomains(true).maxAgeInSeconds(31_536_000))
                 .addHeaderWriter(new StaticHeadersWriter("Permissions-Policy",
                         "camera=(), microphone=(), geolocation=(), payment=(), usb=()")));
+        // XSRF-TOKEN con los mismos atributos que la cookie de sesión. Secure sale de la configuración
+        // y no de request.isSecure(): detrás de Caddy y del proxy de Next, el backend recibe HTTP.
+        CookieCsrfTokenRepository csrfRepository = CookieCsrfTokenRepository.withHttpOnlyFalse();
+        csrfRepository.setCookieCustomizer(cookie -> cookie.secure(cookieSecure).sameSite("Lax"));
         http.csrf(csrf -> csrf
-                .csrfTokenRepository(CookieCsrfTokenRepository.withHttpOnlyFalse())
+                .csrfTokenRepository(csrfRepository)
                 .csrfTokenRequestHandler(new CsrfTokenRequestAttributeHandler())
                 // Sin sesión de servidor, cada petición autenticada contaría como un "login" nuevo y
                 // Spring rotaría (borraría) el token CSRF en todas las respuestas.
@@ -80,6 +86,8 @@ public class SecurityConfig {
 
         http.authorizeHttpRequests(auth -> auth
                 .requestMatchers("/error").permitAll()
+                // Chequeo de salud del despliegue: solo responde {"status":"UP"}, sin detalles.
+                .requestMatchers(HttpMethod.GET, "/actuator/health", "/actuator/health/**").permitAll()
                 .requestMatchers(HttpMethod.OPTIONS, "/**").permitAll()
                 .requestMatchers(HttpMethod.POST, "/auth/login", "/auth/register", "/auth/logout").permitAll()
 

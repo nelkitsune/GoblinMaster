@@ -1,0 +1,3 @@
+# Secretos y copias de seguridad: nunca al repositorio.
+.env.production
+backups/

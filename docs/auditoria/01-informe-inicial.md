@@ -140,7 +140,7 @@ No se guardan IPs, user agents ni ningún tipo de rastreo.
 
 | # | Grav. | Hallazgo | Propuesta |
 |---|:-:|---|---|
-| P1 | **M** | No hay Dockerfile, perfil de producción, logging configurado, health check ni copias de seguridad | Fase 8 |
+| P1 | **M** | No hay Dockerfile, perfil de producción, logging configurado, health check ni copias de seguridad | Fase 8 (✅ hecho, ver 4.4) |
 | P2 | **M** | No hay cabeceras de seguridad (CSP, HSTS, `frame-ancestors`) | Fase 5 |
 | P3 | **B** | No se puede crear el primer ADMIN desde la aplicación; se hace con SQL (documentado) | Se mantiene así y se documenta |
 
@@ -238,6 +238,20 @@ El detalle está en [`docs/legal.md`](../legal.md).
 | Cookies | ✅ Solo necesarias; sin banner. `NEXT_LOCALE` con `Secure` en HTTPS |
 | Licencias de dependencias | ✅ Relevadas; nada incompatible con un servicio web. Falta la licencia del código propio |
 | **Bloqueantes legales** | ⛔ Datos del titular, revisión de un abogado, sección 15 de la OGL (124 libros fuente), inscripción en la AAIP y transferencias internacionales. Si se cobra, hace falta una licencia comercial de Paizo |
+
+### 4.4 Estado después de la Fase 8 (2026-12-05)
+
+El detalle está en [`docs/despliegue.md`](../despliegue.md) y [`docs/variables-entorno.md`](../variables-entorno.md).
+
+| Tema | Estado |
+|---|---|
+| P1: Dockerfile, perfil de producción, logs, health check y copias | ✅ Imágenes del backend (JRE 21) y del front (standalone), las dos sin `root`. Perfil `prod` con logs JSON, cookies `Secure`, cabeceras del proxy y apagado ordenado. Actuator solo con `health`, sin detalles. `backup.sh` y `restore.sh` con rotación y comprobación |
+| Despliegue de ejemplo | ✅ `deploy/docker-compose.prod.yml`: Caddy (HTTPS automático) → front → backend → MySQL con TLS obligatorio. Solo Caddy publica puertos; la base está en una red aparte; logs con tope |
+| `XSRF-TOKEN` sin `Secure` detrás del proxy | ✅ Corregido: ahora depende de `app.auth.cookie-secure` y no de si la petición llegó por https al backend (PR-03) |
+| Límite de intentos detrás del proxy | ✅ Probado: Caddy reemplaza un `X-Forwarded-For` falso por la IP real |
+| Importación en producción | ✅ `--exit-after-import` para correrla como tarea puntual |
+| Prueba de punta a punta | ✅ Compose completo levantado en local (proyecto aparte, sin tocar la base de desarrollo) y desmontado después |
+| No se desplegó | Por decisión: falta el servidor, el dominio y los bloqueantes legales |
 
 ## 5. Pruebas
 
