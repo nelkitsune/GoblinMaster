@@ -3,7 +3,7 @@ package ar.utn.tup.goblinmaster.rules;
 import ar.utn.tup.goblinmaster.rules.dto.RuleCreateRequest;
 import ar.utn.tup.goblinmaster.rules.dto.RuleResponse;
 import jakarta.validation.Valid;
-import lombok.RequiredArgsConstructor;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.Authentication;
@@ -13,28 +13,45 @@ import java.util.List;
 
 @RestController
 @RequestMapping("/api/rules")
-@RequiredArgsConstructor
 public class RuleController {
 
     private final RuleService service;
 
-    @PostMapping
-    public ResponseEntity<RuleResponse> create(@Valid @RequestBody RuleCreateRequest req, Authentication auth) {
-        return ResponseEntity.ok(service.createCustomRule(req, auth));
+    public RuleController(RuleService service) {
+        this.service = service;
     }
 
+    /** Reglas oficiales (públicas). */
+    @GetMapping
+    public List<RuleResponse> listOfficial() {
+        return service.listOfficialRules();
+    }
+
+    /** Reglas caseras del usuario. */
     @GetMapping("/mine")
     public List<RuleResponse> mine(Authentication auth) {
         return service.listMyRules(auth);
     }
 
     @GetMapping("/{id}")
-    public RuleResponse get(@PathVariable Long id) {
-        return service.getRule(id);
+    public RuleResponse get(@PathVariable Long id, Authentication auth) {
+        return service.getRule(id, auth);
+    }
+
+    /** Crea una regla casera del usuario. */
+    @PostMapping
+    public ResponseEntity<RuleResponse> create(@Valid @RequestBody RuleCreateRequest req, Authentication auth) {
+        return ResponseEntity.status(HttpStatus.CREATED).body(service.createCustomRule(req, auth));
+    }
+
+    @PostMapping("/official")
+    @PreAuthorize("hasRole('ADMIN')")
+    public ResponseEntity<RuleResponse> createOfficial(@Valid @RequestBody RuleCreateRequest req, Authentication auth) {
+        return ResponseEntity.status(HttpStatus.CREATED).body(service.createOfficialRule(req, auth));
     }
 
     @PatchMapping("/{id}")
-    public RuleResponse update(@PathVariable Long id, @RequestBody RuleCreateRequest req, Authentication auth) {
+    public RuleResponse update(@PathVariable Long id, @Valid @RequestBody RuleCreateRequest req, Authentication auth) {
         return service.updateRule(id, req, auth);
     }
 
@@ -42,16 +59,5 @@ public class RuleController {
     public ResponseEntity<Void> delete(@PathVariable Long id, Authentication auth) {
         service.deleteRule(id, auth);
         return ResponseEntity.noContent().build();
-    }
-
-    @GetMapping
-    public java.util.List<RuleResponse> listOfficial() {
-        return service.listOfficialRules();
-    }
-
-    @PostMapping("/official")
-    @PreAuthorize("hasRole('ADMIN')")
-    public ResponseEntity<RuleResponse> createOfficial(@Valid @RequestBody RuleCreateRequest req, Authentication auth) {
-        return ResponseEntity.ok(service.createOfficialRule(req, auth));
     }
 }

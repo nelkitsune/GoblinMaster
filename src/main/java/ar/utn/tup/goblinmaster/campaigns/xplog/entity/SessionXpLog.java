@@ -31,6 +31,8 @@ public class SessionXpLog {
     @PrePersist
     void prePersist() { if (createdAt == null) createdAt = Instant.now(); }
 
+    @org.hibernate.annotations.BatchSize(size = 50)
+
     @OneToMany(mappedBy = "log", cascade = CascadeType.ALL, orphanRemoval = true)
     @Builder.Default
     private List<SessionXpLogParticipant> participants = new ArrayList<>();

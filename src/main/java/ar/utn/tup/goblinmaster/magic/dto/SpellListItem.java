@@ -18,6 +18,8 @@ public class SpellListItem {
 
     private String summary;
     private String target;
+    /** null en conjuros oficiales. */
+    private Long ownerUserId;
     private Map<String, Integer> classLevels;
 
     // Métodos explícitos para compatibilidad con análisis estático (si Lombok no es procesado)

@@ -2,6 +2,8 @@ package ar.utn.tup.goblinmaster.common.cloudinary;
 
 import com.cloudinary.Cloudinary;
 import com.cloudinary.utils.ObjectUtils;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.http.MediaType;
 import org.springframework.stereotype.Service;
 import org.springframework.web.multipart.MultipartFile;
@@ -10,9 +12,13 @@ import java.io.IOException;
 import java.util.List;
 import java.util.Map;
 
+/** Subida y borrado de imágenes (avatares y portadas de campaña) en Cloudinary. */
 @Service
 public class CloudinaryService {
-    private static final long MAX_BYTES = 5L * 1024 * 1024; // 5MB
+
+    private static final Logger log = LoggerFactory.getLogger(CloudinaryService.class);
+
+    private static final long MAX_BYTES = 5L * 1024 * 1024; // 5 MB
     private static final List<String> ALLOWED = List.of(
             MediaType.IMAGE_JPEG_VALUE,
             MediaType.IMAGE_PNG_VALUE,
@@ -32,35 +38,40 @@ public class CloudinaryService {
                     "folder", folder,
                     "overwrite", true
             ));
-            String secureUrl = (String) result.get("secure_url");
-            String publicId = (String) result.get("public_id");
-            Integer width = (Integer) result.get("width");
-            Integer height = (Integer) result.get("height");
-            String format = (String) result.get("format");
-            Long bytes = result.get("bytes") instanceof Integer i ? i.longValue() : (Long) result.get("bytes");
-            return new ImageUploadResult(secureUrl, publicId, width, height, format, bytes);
+            Object bytes = result.get("bytes");
+            return new ImageUploadResult(
+                    (String) result.get("secure_url"),
+                    (String) result.get("public_id"),
+                    (Integer) result.get("width"),
+                    (Integer) result.get("height"),
+                    (String) result.get("format"),
+                    bytes instanceof Number n ? n.longValue() : null
+            );
         } catch (IOException e) {
-            throw new RuntimeException("Error subiendo imagen a Cloudinary", e);
+            throw new IllegalStateException("No se pudo subir la imagen. Intentá de nuevo.", e);
         }
     }
 
-    public void deleteImage(String publicId) {
+    /**
+     * Borra una imagen previa. Un fallo aquí no debe romper la operación principal
+     * (la nueva imagen ya quedó guardada), así que solo se registra.
+     */
+    public void deleteImageQuietly(String publicId) {
         if (publicId == null || publicId.isBlank()) return;
         try {
             cloudinary.uploader().destroy(publicId, ObjectUtils.emptyMap());
-        } catch (IOException e) {
-            throw new RuntimeException("Error borrando imagen previa en Cloudinary", e);
+        } catch (Exception e) {
+            log.warn("No se pudo borrar la imagen {} de Cloudinary: {}", publicId, e.getMessage());
         }
     }
 
     private void validate(MultipartFile file) {
         if (file == null || file.isEmpty())
-            throw new IllegalArgumentException("Archivo vacío");
+            throw new IllegalArgumentException("El archivo está vacío");
         if (file.getSize() > MAX_BYTES)
-            throw new IllegalArgumentException("Máximo 5MB");
+            throw new IllegalArgumentException("La imagen supera el máximo de 5 MB");
         String ct = file.getContentType();
         if (ct == null || !ALLOWED.contains(ct))
-            throw new IllegalArgumentException("Tipo no permitido. Solo JPEG, PNG, WEBP");
+            throw new IllegalArgumentException("Formato no permitido. Usá JPEG, PNG o WEBP");
     }
 }
-

@@ -1,87 +1,142 @@
 package ar.utn.tup.goblinmaster.characters;
 
 import ar.utn.tup.goblinmaster.campaigns.Campaign;
+import ar.utn.tup.goblinmaster.campaigns.CampaignAccessService;
 import ar.utn.tup.goblinmaster.campaigns.CampaignCharacter;
 import ar.utn.tup.goblinmaster.campaigns.CampaignCharacterRepository;
-import ar.utn.tup.goblinmaster.campaigns.CampaignRepository;
 import ar.utn.tup.goblinmaster.characters.dto.CharacterCreateRequest;
 import ar.utn.tup.goblinmaster.characters.dto.CharacterResponse;
+import ar.utn.tup.goblinmaster.common.exception.ForbiddenException;
+import ar.utn.tup.goblinmaster.common.exception.NotFoundException;
+import ar.utn.tup.goblinmaster.users.User;
 import ar.utn.tup.goblinmaster.users.UserRepository;
+import ar.utn.tup.goblinmaster.users.UserService;
+import org.springframework.security.core.Authentication;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Instant;
 import java.util.List;
 
+/**
+ * Permisos sobre un personaje:
+ * - Verlo, editarlo o borrarlo: quien lo creó, el jugador asignado o el dueño de una
+ *   campaña en la que el personaje participa.
+ * - Sumarlo a una campaña: quien lo creó o el jugador asignado, siempre que participe
+ *   de esa campaña. Si tiene jugador asignado, ese jugador debe ser miembro.
+ */
 @Service
 public class CharacterService {
 
     private final CharacterRepository characters;
     private final UserRepository users;
-    private final CampaignRepository campaigns;
+    private final UserService userService;
+    private final CampaignAccessService access;
     private final CampaignCharacterRepository campaignCharacters;
 
-    public CharacterService(CharacterRepository characters, UserRepository users,
-                            CampaignRepository campaigns, CampaignCharacterRepository campaignCharacters) {
-        this.characters = characters; this.users = users; this.campaigns = campaigns; this.campaignCharacters = campaignCharacters;
+    public CharacterService(CharacterRepository characters, UserRepository users, UserService userService,
+                            CampaignAccessService access, CampaignCharacterRepository campaignCharacters) {
+        this.characters = characters;
+        this.users = users;
+        this.userService = userService;
+        this.access = access;
+        this.campaignCharacters = campaignCharacters;
     }
 
     @Transactional
-    public CharacterResponse create(CharacterCreateRequest req) {
-        var user = req.userId() != null ? users.findById(req.userId()).orElse(null) : null;
-        boolean npc = req.isNpc() != null ? req.isNpc() : (user == null);
+    public CharacterResponse create(CharacterCreateRequest req, Authentication auth) {
+        User me = userService.requireActive(auth);
+        User assigned = resolveAssignedUser(req);
         Character c = Character.builder()
-                .user(user)
-                .name(req.name())
+                .user(assigned)
+                .createdBy(me)
+                .name(req.name().trim())
                 .maxHp(req.maxHp())
                 .baseInitiative(req.baseInitiative())
-                .isNpc(npc)
+                .isNpc(assigned == null)
                 .build();
-        c = characters.save(c);
-        return toDto(c);
+        return toDto(characters.save(c));
     }
 
     @Transactional(readOnly = true)
-    public List<CharacterResponse> list() {
-        return characters.findAll().stream()
-                .filter(c -> c.getDeletedAt() == null)
-                .map(this::toDto)
-                .toList();
+    public List<CharacterResponse> list(Authentication auth) {
+        User me = userService.requireActive(auth);
+        return characters.findVisibleForUser(me.getId()).stream().map(this::toDto).toList();
     }
 
     @Transactional(readOnly = true)
-    public CharacterResponse get(Long id) {
-        Character c = characters.findById(id).orElseThrow();
-        if (c.getDeletedAt() != null) throw new IllegalStateException("Personaje eliminado");
+    public CharacterResponse get(Long id, Authentication auth) {
+        Character c = requireManageable(id, auth);
         return toDto(c);
     }
 
     @Transactional
-    public CharacterResponse update(Long id, CharacterCreateRequest req) {
-        Character c = characters.findById(id).orElseThrow();
-        var user = req.userId() != null ? users.findById(req.userId()).orElse(null) : null;
-        c.setUser(user);
-        if (req.name() != null) c.setName(req.name());
-        if (req.maxHp() != null) c.setMaxHp(req.maxHp());
-        if (req.baseInitiative() != null) c.setBaseInitiative(req.baseInitiative());
-        if (req.isNpc() != null) c.setIsNpc(req.isNpc()); else c.setIsNpc(user == null);
+    public CharacterResponse update(Long id, CharacterCreateRequest req, Authentication auth) {
+        Character c = requireManageable(id, auth);
+        User assigned = resolveAssignedUser(req);
+        c.setUser(assigned);
+        c.setIsNpc(assigned == null);
+        c.setName(req.name().trim());
+        c.setMaxHp(req.maxHp());
+        c.setBaseInitiative(req.baseInitiative());
         return toDto(characters.save(c));
     }
 
     @Transactional
-    public void delete(Long id) {
-        Character c = characters.findById(id).orElseThrow();
+    public void delete(Long id, Authentication auth) {
+        Character c = requireManageable(id, auth);
         c.setDeletedAt(Instant.now());
         characters.save(c);
     }
 
     @Transactional
-    public void addToCampaign(Long characterId, Long campaignId) {
-        Character ch = characters.findById(characterId).orElseThrow();
-        Campaign cp = campaigns.findById(campaignId).orElseThrow();
-        if (campaignCharacters.existsByCampaignIdAndCharacterId(campaignId, characterId)) return;
-        CampaignCharacter cc = CampaignCharacter.builder().campaign(cp).character(ch).build();
-        campaignCharacters.save(cc);
+    public void addToCampaign(Long characterId, Long campaignId, Authentication auth) {
+        User me = userService.requireActive(auth);
+        access.ensureMember(campaignId, auth);
+        Character ch = characters.findByIdAndDeletedAtIsNull(characterId)
+                .orElseThrow(() -> new NotFoundException("Personaje no encontrado"));
+
+        boolean isCreator = ch.getCreatedBy() != null && ch.getCreatedBy().getId().equals(me.getId());
+        boolean isAssigned = ch.getUser() != null && ch.getUser().getId().equals(me.getId());
+        if (!isCreator && !isAssigned) {
+            throw new ForbiddenException("No podés sumar este personaje a la campaña");
+        }
+        if (ch.getUser() != null && !access.isMember(campaignId, ch.getUser().getEmail())) {
+            throw new IllegalArgumentException("El jugador asignado no participa de esta campaña");
+        }
+
+        Campaign campaign = access.requireCampaign(campaignId);
+        campaignCharacters.findByCampaignIdAndCharacterId(campaignId, characterId)
+                .ifPresentOrElse(existing -> {
+                    // Si había sido quitado antes, se reactiva el vínculo.
+                    if (existing.getDeletedAt() != null) {
+                        existing.setDeletedAt(null);
+                        campaignCharacters.save(existing);
+                    }
+                }, () -> campaignCharacters.save(
+                        CampaignCharacter.builder().campaign(campaign).character(ch).build()));
+    }
+
+    // ---------- helpers ----------
+
+    private User resolveAssignedUser(CharacterCreateRequest req) {
+        if (Boolean.TRUE.equals(req.isNpc()) || req.userId() == null) return null;
+        return users.findByIdAndActiveTrue(req.userId())
+                .orElseThrow(() -> new NotFoundException("El jugador asignado no existe"));
+    }
+
+    /** Devuelve el personaje si el usuario puede administrarlo; si no, 404 (no revela su existencia). */
+    private Character requireManageable(Long id, Authentication auth) {
+        User me = userService.requireActive(auth);
+        Character c = characters.findByIdAndDeletedAtIsNull(id)
+                .orElseThrow(() -> new NotFoundException("Personaje no encontrado"));
+        boolean isCreator = c.getCreatedBy() != null && c.getCreatedBy().getId().equals(me.getId());
+        boolean isAssigned = c.getUser() != null && c.getUser().getId().equals(me.getId());
+        boolean ownsCampaign = campaignCharacters.existsActiveInCampaignOwnedBy(id, me.getEmail());
+        if (!isCreator && !isAssigned && !ownsCampaign) {
+            throw new NotFoundException("Personaje no encontrado");
+        }
+        return c;
     }
 
     private CharacterResponse toDto(Character c) {

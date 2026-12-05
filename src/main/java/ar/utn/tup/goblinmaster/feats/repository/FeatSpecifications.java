@@ -17,5 +17,15 @@ public class FeatSpecifications {
         }
         return (root, query, cb) -> root.get("tipo").in(tipos);
     }
+
+    /** Nombre o nombre original que contiene el texto (sin distinguir mayúsculas). */
+    public static Specification<Feats> nameContains(String text) {
+        String escaped = text.trim().toLowerCase(java.util.Locale.ROOT)
+                .replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_");
+        String like = "%" + escaped + "%";
+        return (root, query, cb) -> cb.or(
+                cb.like(cb.lower(root.get("name")), like, '\\'),
+                cb.like(cb.lower(root.get("originalName")), like, '\\'));
+    }
 }
 

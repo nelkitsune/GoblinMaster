@@ -1,4 +1,3 @@
-// campaigns/CampaignMemberRepository.java
 package ar.utn.tup.goblinmaster.campaigns;
 
 import ar.utn.tup.goblinmaster.campaigns.CampaignMember.CampaignRole;

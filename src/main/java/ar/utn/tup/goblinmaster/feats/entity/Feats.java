@@ -18,7 +18,7 @@ public class Feats {
     @Column(nullable = false)
     private String name;
 
-    @Column(name = "original_name", unique = true, nullable = false)
+    @Column(name = "original_name", nullable = false)
     private String originalName;
 
     @Column(name="descripcion", columnDefinition = "TEXT")

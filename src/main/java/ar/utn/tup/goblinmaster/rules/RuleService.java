@@ -1,29 +1,152 @@
 package ar.utn.tup.goblinmaster.rules;
 
+import ar.utn.tup.goblinmaster.campaigns.Campaign;
+import ar.utn.tup.goblinmaster.campaigns.CampaignAccessService;
+import ar.utn.tup.goblinmaster.common.exception.ForbiddenException;
+import ar.utn.tup.goblinmaster.common.exception.NotFoundException;
 import ar.utn.tup.goblinmaster.rules.dto.RuleCreateRequest;
 import ar.utn.tup.goblinmaster.rules.dto.RuleResponse;
+import ar.utn.tup.goblinmaster.rules.entity.CampaignRule;
+import ar.utn.tup.goblinmaster.rules.repository.CampaignRuleRepository;
+import ar.utn.tup.goblinmaster.users.User;
+import ar.utn.tup.goblinmaster.users.UserRepository;
+import ar.utn.tup.goblinmaster.users.UserService;
 import org.springframework.security.core.Authentication;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
 
+/**
+ * Reglas oficiales (owner null, administradas por ADMIN) y caseras (homebrew, del usuario).
+ * Una regla casera solo es visible para su autor, para ADMIN y para los miembros de las
+ * campañas donde está habilitada.
+ */
 @Service
 @Transactional
 public class RuleService {
-    private final RuleRepository rules;
-    private final ar.utn.tup.goblinmaster.users.UserRepository users;
-    // nuevos repos
-    private final ar.utn.tup.goblinmaster.campaigns.CampaignRepository campaignRepo;
-    private final ar.utn.tup.goblinmaster.campaigns.CampaignMemberRepository campaignMemberRepo;
-    private final ar.utn.tup.goblinmaster.rules.repository.CampaignRuleRepository campaignRuleRepo;
 
-    public RuleService(RuleRepository rules, ar.utn.tup.goblinmaster.users.UserRepository users,
-                       ar.utn.tup.goblinmaster.campaigns.CampaignRepository campaignRepo,
-                       ar.utn.tup.goblinmaster.campaigns.CampaignMemberRepository campaignMemberRepo,
-                       ar.utn.tup.goblinmaster.rules.repository.CampaignRuleRepository campaignRuleRepo) {
-        this.rules = rules; this.users = users;
-        this.campaignRepo = campaignRepo; this.campaignMemberRepo = campaignMemberRepo; this.campaignRuleRepo = campaignRuleRepo;
+    private final RuleRepository rules;
+    private final UserRepository users;
+    private final UserService userService;
+    private final CampaignAccessService access;
+    private final CampaignRuleRepository campaignRules;
+
+    public RuleService(RuleRepository rules, UserRepository users, UserService userService,
+                       CampaignAccessService access, CampaignRuleRepository campaignRules) {
+        this.rules = rules;
+        this.users = users;
+        this.userService = userService;
+        this.access = access;
+        this.campaignRules = campaignRules;
+    }
+
+    public RuleResponse createCustomRule(RuleCreateRequest req, Authentication auth) {
+        User user = userService.requireActive(auth);
+        Rule r = Rule.builder().owner(user).build();
+        apply(r, req);
+        return toResponse(rules.save(r));
+    }
+
+    public RuleResponse createOfficialRule(RuleCreateRequest req, Authentication auth) {
+        User user = userService.requireActive(auth);
+        if (!UserService.isAdmin(user)) {
+            throw new ForbiddenException("Solo un administrador puede crear reglas oficiales");
+        }
+        Rule r = Rule.builder().owner(null).build();
+        apply(r, req);
+        return toResponse(rules.save(r));
+    }
+
+    @Transactional(readOnly = true)
+    public List<RuleResponse> listMyRules(Authentication auth) {
+        User user = userService.requireActive(auth);
+        return rules.findByOwnerEmailOrderByNameAsc(user.getEmail()).stream().map(this::toResponse).toList();
+    }
+
+    @Transactional(readOnly = true)
+    public List<RuleResponse> listOfficialRules() {
+        return rules.findByOwnerIsNullOrderByNameAsc().stream().map(this::toResponse).toList();
+    }
+
+    @Transactional(readOnly = true)
+    public RuleResponse getRule(Long id, Authentication auth) {
+        Rule r = rules.findById(id).orElseThrow(() -> new NotFoundException("Regla no encontrada"));
+        if (r.getOwner() != null && !canView(r, auth)) {
+            throw new NotFoundException("Regla no encontrada");
+        }
+        return toResponse(r);
+    }
+
+    public RuleResponse updateRule(Long id, RuleCreateRequest req, Authentication auth) {
+        Rule r = requireEditable(id, auth);
+        apply(r, req);
+        return toResponse(rules.save(r));
+    }
+
+    public void deleteRule(Long id, Authentication auth) {
+        Rule r = requireEditable(id, auth);
+        rules.delete(r);
+    }
+
+    // ---------- Homebrew en campañas ----------
+
+    public void enableInCampaign(Long ruleId, Long campaignId, Authentication auth) {
+        access.ensureOwner(campaignId, auth);
+        Campaign campaign = access.requireCampaign(campaignId);
+        Rule r = rules.findById(ruleId).orElseThrow(() -> new NotFoundException("Regla no encontrada"));
+        if (r.getOwner() == null) throw new IllegalArgumentException("Solo se pueden habilitar reglas caseras");
+        if (!r.getOwner().getEmail().equals(auth.getName())) {
+            throw new ForbiddenException("Solo podés habilitar tus propias reglas caseras");
+        }
+        if (!campaignRules.existsByCampaignIdAndRuleId(campaignId, ruleId)) {
+            campaignRules.save(CampaignRule.builder().campaign(campaign).rule(r).build());
+        }
+    }
+
+    @Transactional(readOnly = true)
+    public List<RuleResponse> listCampaignHomebrew(Long campaignId, Authentication auth) {
+        access.ensureMember(campaignId, auth);
+        return campaignRules.findAllByCampaignId(campaignId).stream()
+                .map(cr -> toResponse(cr.getRule()))
+                .toList();
+    }
+
+    public void disableInCampaign(Long campaignId, Long ruleId, Authentication auth) {
+        access.ensureOwner(campaignId, auth);
+        campaignRules.deleteByCampaignIdAndRuleId(campaignId, ruleId);
+    }
+
+    // ---------- helpers ----------
+
+    /** Reglas caseras: su autor. Reglas oficiales: ADMIN. */
+    private Rule requireEditable(Long id, Authentication auth) {
+        User user = userService.requireActive(auth);
+        Rule r = rules.findById(id).orElseThrow(() -> new NotFoundException("Regla no encontrada"));
+        boolean allowed = r.getOwner() == null
+                ? UserService.isAdmin(user)
+                : r.getOwner().getId().equals(user.getId());
+        if (!allowed) throw new ForbiddenException("No podés modificar esta regla");
+        return r;
+    }
+
+    private boolean canView(Rule r, Authentication auth) {
+        if (auth == null || auth.getName() == null) return false;
+        if (r.getOwner().getEmail().equals(auth.getName())) return true;
+        boolean admin = users.findByEmail(auth.getName()).map(UserService::isAdmin).orElse(false);
+        return admin || campaignRules.isVisibleThroughCampaign(r.getId(), auth.getName());
+    }
+
+    private static void apply(Rule r, RuleCreateRequest req) {
+        r.setName(req.name().trim());
+        r.setOriginalName(blankToNull(req.originalName()));
+        r.setDescription(req.description());
+        r.setPages(blankToNull(req.pages()));
+        r.setBooks(blankToNull(req.books()));
+    }
+
+    private static String blankToNull(String s) {
+        return s == null || s.isBlank() ? null : s.trim();
     }
 
     private RuleResponse toResponse(Rule r) {
@@ -32,103 +155,5 @@ public class RuleService {
                 r.getOwner() != null,
                 r.getOwner() != null ? r.getOwner().getId() : null
         );
-    }
-
-    public RuleResponse createCustomRule(RuleCreateRequest req, Authentication auth) {
-        var user = users.findByEmail(auth.getName()).orElseThrow();
-        Rule r = Rule.builder()
-                .name(req.name())
-                .originalName(req.originalName())
-                .description(req.description())
-                .pages(req.pages())
-                .books(req.books())
-                .owner(user)
-                .build();
-        r = rules.save(r);
-        return toResponse(r);
-    }
-
-    public RuleResponse createOfficialRule(RuleCreateRequest req, Authentication auth) {
-        var user = users.findByEmail(auth.getName()).orElseThrow();
-        if (user.getRole() != ar.utn.tup.goblinmaster.users.User.Role.ADMIN) {
-            throw new SecurityException("Solo ADMIN puede crear reglas oficiales");
-        }
-        Rule r = Rule.builder()
-                .name(req.name())
-                .originalName(req.originalName())
-                .description(req.description())
-                .pages(req.pages())
-                .books(req.books())
-                .owner(null)
-                .build();
-        r = rules.save(r);
-        return toResponse(r);
-    }
-
-    @Transactional(readOnly = true)
-    public List<RuleResponse> listMyRules(Authentication auth) {
-        return rules.findByOwnerEmail(auth.getName()).stream().map(this::toResponse).toList();
-    }
-
-    @Transactional(readOnly = true)
-    public RuleResponse getRule(Long id) {
-        return rules.findById(id).map(this::toResponse).orElseThrow();
-    }
-
-    public RuleResponse updateRule(Long id, RuleCreateRequest req, Authentication auth) {
-        Rule r = rules.findById(id).orElseThrow();
-        if (r.getOwner() == null || !r.getOwner().getEmail().equals(auth.getName())) {
-            throw new SecurityException("No puedes editar esta regla");
-        }
-        if (req.name() != null) r.setName(req.name());
-        if (req.originalName() != null) r.setOriginalName(req.originalName());
-        if (req.description() != null) r.setDescription(req.description());
-        if (req.pages() != null) r.setPages(req.pages());
-        if (req.books() != null) r.setBooks(req.books());
-        return toResponse(rules.save(r));
-    }
-
-    public void deleteRule(Long id, Authentication auth) {
-        Rule r = rules.findById(id).orElseThrow();
-        if (r.getOwner() == null || !r.getOwner().getEmail().equals(auth.getName())) {
-            throw new SecurityException("No puedes borrar esta regla");
-        }
-        rules.delete(r);
-    }
-
-    @Transactional(readOnly = true)
-    public List<RuleResponse> listOfficialRules() {
-        return rules.findByOwnerIsNull().stream().map(this::toResponse).toList();
-    }
-
-    public void enableInCampaign(Long ruleId, Long campaignId, Authentication auth) {
-        var campaign = campaignRepo.findById(campaignId).orElseThrow(() -> new java.util.NoSuchElementException("Campaña no encontrada"));
-        boolean isOwner = campaignMemberRepo.existsByCampaignIdAndUserEmailAndRole(campaignId, auth.getName(), ar.utn.tup.goblinmaster.campaigns.CampaignMember.CampaignRole.OWNER);
-        if (!isOwner) throw new SecurityException("No autorizado para modificar la campaña");
-        Rule r = rules.findById(ruleId).orElseThrow(() -> new java.util.NoSuchElementException("Regla no encontrada"));
-        if (r.getOwner() == null) throw new IllegalArgumentException("Solo se puede habilitar homebrew");
-        if (!r.getOwner().getEmail().equals(auth.getName())) throw new SecurityException("Homebrew ajeno");
-        if (!campaignRuleRepo.existsByCampaignIdAndRuleId(campaignId, ruleId)) {
-            ar.utn.tup.goblinmaster.rules.entity.CampaignRule cr = ar.utn.tup.goblinmaster.rules.entity.CampaignRule.builder()
-                    .campaign(campaign)
-                    .rule(r)
-                    .build();
-            campaignRuleRepo.save(cr);
-        }
-    }
-
-    @Transactional(readOnly = true)
-    public java.util.List<ar.utn.tup.goblinmaster.rules.dto.RuleResponse> listCampaignHomebrew(Long campaignId, Authentication auth) {
-        boolean isMember = campaignMemberRepo.findByCampaignIdAndUserEmail(campaignId, auth.getName()).isPresent();
-        if (!isMember) throw new SecurityException("No perteneces a la campaña");
-        return campaignRuleRepo.findAllByCampaignId(campaignId).stream()
-                .map(cr -> this.toResponse(cr.getRule()))
-                .toList();
-    }
-
-    public void disableInCampaign(Long campaignId, Long ruleId, Authentication auth) {
-        boolean isOwner = campaignMemberRepo.existsByCampaignIdAndUserEmailAndRole(campaignId, auth.getName(), ar.utn.tup.goblinmaster.campaigns.CampaignMember.CampaignRole.OWNER);
-        if (!isOwner) throw new SecurityException("No autorizado para modificar la campaña");
-        campaignRuleRepo.deleteByCampaignIdAndRuleId(campaignId, ruleId);
     }
 }

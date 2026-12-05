@@ -32,4 +32,7 @@ build/
 ### VS Code ###
 .vscode/
 
-.application.properties
+### Variables de entorno locales (contienen secretos) ###
+.env
+.env.*
+!.env.example

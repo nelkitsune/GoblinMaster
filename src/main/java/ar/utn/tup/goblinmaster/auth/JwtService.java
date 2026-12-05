@@ -1,4 +1,3 @@
-// auth/JwtService.java
 package ar.utn.tup.goblinmaster.auth;
 
 import io.jsonwebtoken.*;

@@ -20,5 +20,8 @@ public class FeatsResponse {
     private List<Feats.Tipo> tipo;
     private String normal;
     private List<PrereqGroupResponse> prereqGroups;
-
+    /** null en dotes oficiales. */
+    private Long ownerUserId;
+    private String ownerUsername;
+    private String ownerUserCode;
 }

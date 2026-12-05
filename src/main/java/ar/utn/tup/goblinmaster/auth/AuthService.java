@@ -1,80 +1,58 @@
-// auth/AuthService.java
 package ar.utn.tup.goblinmaster.auth;
 
-import ar.utn.tup.goblinmaster.auth.dto.*;
+import ar.utn.tup.goblinmaster.auth.dto.AuthResponse;
+import ar.utn.tup.goblinmaster.auth.dto.LoginRequest;
+import ar.utn.tup.goblinmaster.auth.dto.RegisterRequest;
 import ar.utn.tup.goblinmaster.users.User;
+import ar.utn.tup.goblinmaster.users.UserMapper;
 import ar.utn.tup.goblinmaster.users.UserRepository;
-import ar.utn.tup.goblinmaster.users.dto.UserDto;
-import org.modelmapper.ModelMapper;
-import org.springframework.security.authentication.*;
-import org.springframework.security.core.authority.SimpleGrantedAuthority;
+import ar.utn.tup.goblinmaster.users.UserService;
+import org.springframework.security.authentication.AuthenticationManager;
+import org.springframework.security.authentication.BadCredentialsException;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.Authentication;
 import org.springframework.security.core.userdetails.UserDetails;
-import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
-
-import java.util.List;
 
 @Service
 public class AuthService {
-    private final UserRepository users;
-    private final PasswordEncoder encoder;
-    private final AuthenticationManager authManager;
-    private final JwtService jwt;
-    private final ModelMapper mapper;
 
-    public AuthService(UserRepository users, PasswordEncoder encoder,
-                       AuthenticationManager authManager, JwtService jwt, ModelMapper mapper) {
-        this.users = users; this.encoder = encoder; this.authManager = authManager; this.jwt = jwt; this.mapper = mapper;
+    private final UserService userService;
+    private final UserRepository users;
+    private final AuthenticationManager authManager;
+    private final AppUserDetailsService userDetailsService;
+    private final JwtService jwt;
+
+    public AuthService(UserService userService, UserRepository users, AuthenticationManager authManager,
+                       AppUserDetailsService userDetailsService, JwtService jwt) {
+        this.userService = userService;
+        this.users = users;
+        this.authManager = authManager;
+        this.userDetailsService = userDetailsService;
+        this.jwt = jwt;
     }
 
     public AuthResponse register(RegisterRequest req) {
-        if (users.findByEmail(req.email()).isPresent()) {
-            throw new IllegalArgumentException("Email ya registrado");
-        }
-        var u = User.builder()
-                .username(req.username())
-                .email(req.email())
-                .password(encoder.encode(req.password()))
-                .role(User.Role.USER)
-                .build();
-        // Resolver posibles colisiones de userCode
-        int tries = 0;
-        while (tries < 5) {
-            if (u.getUserCode() == null || users.findByUserCode(u.getUserCode()).isPresent()) {
-                String rand = java.util.UUID.randomUUID().toString().replace("-", "").substring(0, 8).toUpperCase();
-                u.setUserCode("USR-" + rand);
-                tries++;
-            } else {
-                break;
-            }
-        }
-        if (users.findByUserCode(u.getUserCode()).isPresent()) {
-            throw new IllegalStateException("No se pudo generar un userCode único");
-        }
-        users.save(u);
-
-        UserDetails ud = new org.springframework.security.core.userdetails.User(
-                u.getEmail(), u.getPassword(),
-                List.of(new SimpleGrantedAuthority("ROLE_" + u.getRole().name()))
-        );
-        String token = jwt.generateToken(ud, u.getRole().name());
-        UserDto dto = mapper.map(u, UserDto.class);
-        return new AuthResponse(token, dto);
+        User u = userService.createUser(req.username(), req.email(), req.password());
+        return buildResponse(u);
     }
 
+    /**
+     * Valida credenciales. Email inexistente, contraseña incorrecta y cuenta inactiva
+     * devuelven el mismo error para no revelar qué cuentas existen.
+     */
     public AuthResponse login(LoginRequest req) {
-        // verificar que el usuario esté activo
-        User u = users.findByEmail(req.email()).orElseThrow();
-        if (!u.isActive()) {
-            throw new IllegalStateException("Usuario inactivo");
-        }
-        authManager.authenticate(new UsernamePasswordAuthenticationToken(req.email(), req.password()));
-        UserDetails ud = new org.springframework.security.core.userdetails.User(
-                req.email(), u.getPassword(),
-                java.util.List.of()
-        );
-        String token = jwt.generateToken(ud, u.getRole().name());
-        UserDto dto = mapper.map(u, UserDto.class);
-        return new AuthResponse(token, dto);
+        String email = req.email().trim();
+        Authentication authentication = authManager.authenticate(
+                new UsernamePasswordAuthenticationToken(email, req.password()));
+        User u = users.findByEmail(authentication.getName())
+                .orElseThrow(() -> new BadCredentialsException("Credenciales inválidas"));
+        return buildResponse(u);
+    }
+
+    private AuthResponse buildResponse(User u) {
+        UserDetails details = userDetailsService.loadUserByUsername(u.getEmail());
+        String token = jwt.generateToken(details, u.getRole().name());
+        return new AuthResponse(token, UserMapper.toDto(u));
     }
 }

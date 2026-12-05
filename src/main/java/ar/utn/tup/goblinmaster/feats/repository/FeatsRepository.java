@@ -14,6 +14,7 @@ public interface FeatsRepository extends JpaRepository<Feats, Long>, JpaSpecific
     @Query("""
       select distinct f
       from Feats f
+      left join fetch f.owner
       left join fetch f.prereqGroups pg
       left join fetch pg.conditions c
       where f.id = :id
@@ -25,30 +26,12 @@ public interface FeatsRepository extends JpaRepository<Feats, Long>, JpaSpecific
       from Feats f
       left join fetch f.prereqGroups pg
       left join fetch pg.conditions c
-      """)
-    List<Feats> findAllConPrereqs();
-
-    @Query("SELECT f FROM Feats f WHERE f.owner.email = :email")
-    List<Feats> findByOwnerEmail(@Param("email") String email);
-
-    @Query("""
-      select distinct f
-      from Feats f
-      left join fetch f.prereqGroups pg
-      left join fetch pg.conditions c
       where f.owner.email = :email
+      order by f.name
       """)
     List<Feats> findByOwnerEmailConPrereqs(@Param("email") String email);
 
-    @Query("""
-      select distinct f
-      from Feats f
-      left join fetch f.prereqGroups pg
-      left join fetch pg.conditions c
-      where f.owner is null
-      """)
-    List<Feats> findAllOfficialConPrereqs();
-
-    @Query("select f.owner.id from Feats f where f.id = :id")
-    Long findOwnerUserIdByFeatId(@Param("id") Long id);
+    /** ¿Alguna otra dote exige esta como prerrequisito? */
+    @Query("select count(c) > 0 from PrereqCondition c where c.featId = :featId and c.group.feat.id <> :featId")
+    boolean isPrerequisiteOfAnother(@Param("featId") Long featId);
 }

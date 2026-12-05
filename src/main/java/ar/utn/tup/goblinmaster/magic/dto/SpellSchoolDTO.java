@@ -1,4 +1,4 @@
-// new file
+
 package ar.utn.tup.goblinmaster.magic.dto;
 
 import lombok.Getter;

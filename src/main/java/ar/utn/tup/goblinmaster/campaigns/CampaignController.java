@@ -1,8 +1,8 @@
-// campaigns/CampaignController.java
 package ar.utn.tup.goblinmaster.campaigns;
 
 import ar.utn.tup.goblinmaster.campaigns.dto.*;
 import jakarta.validation.Valid;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.*;
@@ -15,40 +15,37 @@ public class CampaignController {
 
     private final CampaignService service;
 
-    public CampaignController(CampaignService service) { this.service = service; }
+    public CampaignController(CampaignService service) {
+        this.service = service;
+    }
 
     @PostMapping
-    public ResponseEntity<CampaignResponse> create(@Valid @RequestBody CreateCampaignRequest req,
-                                                   Authentication auth) {
-        return ResponseEntity.ok(service.create(req, auth));
+    public ResponseEntity<CampaignResponse> create(@Valid @RequestBody CreateCampaignRequest req, Authentication auth) {
+        return ResponseEntity.status(HttpStatus.CREATED).body(service.create(req, auth));
     }
 
+    /** Campañas del usuario. status: all | active | archived. */
     @GetMapping
-    public ResponseEntity<List<CampaignResponse>> mine(Authentication auth,
-                                                       @RequestParam(required = false, defaultValue = "all") String status,
-                                                       @RequestParam(required = false) String name) {
-        var result = service.listUserCampaignsFiltered(status, name, auth);
-        return ResponseEntity.ok(result);
+    public List<CampaignResponse> mine(Authentication auth,
+                                       @RequestParam(defaultValue = "all") String status,
+                                       @RequestParam(required = false) String name) {
+        return service.listUserCampaignsFiltered(status, name, auth);
     }
 
-    @PostMapping("/{id}/members")
-    public ResponseEntity<Void> addMember(@PathVariable Long id,
-                                          @Valid @RequestBody AddMemberRequest req,
-                                          Authentication auth) {
-        service.addMember(id, req, auth);
-        return ResponseEntity.noContent().build();
+    @GetMapping("/my")
+    public List<CampaignResponse> listMyCampaigns(Authentication auth) {
+        return service.listUserCampaignsFiltered("all", null, auth);
     }
 
     @GetMapping("/{id}")
-    public ResponseEntity<CampaignResponse> getOne(@PathVariable Long id, Authentication auth) {
-        return ResponseEntity.ok(service.getOne(id, auth));
+    public CampaignResponse getOne(@PathVariable Long id, Authentication auth) {
+        return service.getOne(id, auth);
     }
 
     @PatchMapping("/{id}")
-    public ResponseEntity<CampaignResponse> update(@PathVariable Long id,
-                                                   @RequestBody UpdateCampaignRequest req,
-                                                   Authentication auth) {
-        return ResponseEntity.ok(service.update(id, req, auth));
+    public CampaignResponse update(@PathVariable Long id, @Valid @RequestBody UpdateCampaignRequest req,
+                                   Authentication auth) {
+        return service.update(id, req, auth);
     }
 
     @DeleteMapping("/{id}")
@@ -57,9 +54,23 @@ public class CampaignController {
         return ResponseEntity.noContent().build();
     }
 
+    @PostMapping("/join")
+    public CampaignResponse join(@Valid @RequestBody JoinByCodeRequest req, Authentication auth) {
+        return service.joinByCode(req.code(), auth);
+    }
+
+    // ---- Miembros ----
+
     @GetMapping("/{id}/members")
-    public ResponseEntity<List<MemberResponse>> members(@PathVariable Long id, Authentication auth) {
-        return ResponseEntity.ok(service.listMembers(id, auth));
+    public List<MemberResponse> members(@PathVariable Long id, Authentication auth) {
+        return service.listMembers(id, auth);
+    }
+
+    @PostMapping("/{id}/members")
+    public ResponseEntity<Void> addMember(@PathVariable Long id, @Valid @RequestBody AddMemberRequest req,
+                                          Authentication auth) {
+        service.addMember(id, req, auth);
+        return ResponseEntity.noContent().build();
     }
 
     @DeleteMapping("/{id}/members/{userId}")
@@ -69,34 +80,23 @@ public class CampaignController {
     }
 
     @PostMapping("/{id}/transfer-owner")
-    public ResponseEntity<Void> transferOwner(@PathVariable Long id,
-                                              @RequestParam Long toUserId,
+    public ResponseEntity<Void> transferOwner(@PathVariable Long id, @RequestParam Long toUserId,
                                               Authentication auth) {
         service.transferOwnership(id, toUserId, auth);
         return ResponseEntity.noContent().build();
     }
 
-    @GetMapping("/my")
-    public ResponseEntity<List<CampaignResponse>> listMyCampaigns(Authentication auth) {
-        var result = service.listUserCampaignsFiltered("all", null, auth);
-        return ResponseEntity.ok(result);
-    }
-
-    @PostMapping("/join")
-    public ResponseEntity<CampaignResponse> join(@RequestBody JoinByCodeRequest req,
-                                                 Authentication auth) {
-        return ResponseEntity.ok(service.joinByCode(req.code(), auth));
-    }
+    // ---- Personajes ----
 
     @GetMapping("/{id}/characters")
-    public ResponseEntity<List<CampaignCharacterResponse>> listCharacters(@PathVariable Long id, Authentication auth) {
-        return ResponseEntity.ok(service.listCampaignCharacters(id, auth));
+    public List<CampaignCharacterResponse> listCharacters(@PathVariable Long id, Authentication auth) {
+        return service.listCampaignCharacters(id, auth);
     }
 
     @DeleteMapping("/{id}/characters/{characterId}")
-    public ResponseEntity<Void> removeCharacter(@PathVariable Long id, @PathVariable Long characterId, Authentication auth) {
+    public ResponseEntity<Void> removeCharacter(@PathVariable Long id, @PathVariable Long characterId,
+                                                Authentication auth) {
         service.removeCharacterFromCampaign(id, characterId, auth);
         return ResponseEntity.noContent().build();
     }
-
 }

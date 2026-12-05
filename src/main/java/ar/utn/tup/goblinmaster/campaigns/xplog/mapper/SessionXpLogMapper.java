@@ -32,6 +32,7 @@ public class SessionXpLogMapper {
         if (text == null) return out;
         for (String raw : text.split(",")) {
             String name = raw.trim();
+            if (name.length() > 120) name = name.substring(0, 120);
             if (name.isEmpty()) continue;
             SessionXpLogParticipant p = SessionXpLogParticipant.builder()
                     .participantType(ParticipantType.GUEST)

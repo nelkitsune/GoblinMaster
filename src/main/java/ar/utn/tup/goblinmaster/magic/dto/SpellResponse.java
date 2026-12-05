@@ -34,6 +34,8 @@ public class SpellResponse {
     private String description;
 
     private String target;
+    /** null en conjuros oficiales. */
+    private Long ownerUserId;
 
     private Map<String,Integer> classLevels;
 

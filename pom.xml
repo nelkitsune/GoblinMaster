@@ -12,7 +12,7 @@
 	<artifactId>goblinmaster</artifactId>
 	<version>0.0.1-SNAPSHOT</version>
 	<name>GoblinMaster</name>
-	<description>Demo project for Spring Boot</description>
+	<description>API REST de Goblin Master: asistente para partidas de rol de mesa (Pathfinder)</description>
 	<url/>
 	<licenses>
 		<license/>
@@ -33,10 +33,6 @@
 		<dependency>
 			<groupId>org.springframework.boot</groupId>
 			<artifactId>spring-boot-starter-data-jpa</artifactId>
-		</dependency>
-		<dependency>
-			<groupId>org.springframework.boot</groupId>
-			<artifactId>spring-boot-starter-data-mongodb</artifactId>
 		</dependency>
 		<dependency>
 			<groupId>org.springframework.boot</groupId>
@@ -104,13 +100,6 @@
 			<version>0.11.5</version>
 			<scope>runtime</scope>
 		</dependency>
-
-
-		<dependency>
-			<groupId>org.modelmapper</groupId>
-			<artifactId>modelmapper</artifactId>
-			<version>3.2.0</version>
-		</dependency>
 		<dependency>
 			<groupId>com.cloudinary</groupId>
 			<artifactId>cloudinary-http44</artifactId>
@@ -149,11 +138,9 @@
 				<groupId>org.flywaydb</groupId>
 				<artifactId>flyway-maven-plugin</artifactId>
 				<version>11.7.2</version>
+				<!-- Opcional: Spring Boot ya aplica las migraciones al arrancar.
+				     Uso manual: ./mvnw flyway:info -Dflyway.url=... -Dflyway.user=... -Dflyway.password=... -->
 				<configuration>
-					<!-- IMPORTANTE: los & deben ir como &amp; -->
-					<url>jdbc:mysql://localhost:3307/goblinmaster?useSSL=false&amp;allowPublicKeyRetrieval=true&amp;serverTimezone=UTC</url>
-					<user>goblin</user>
-					<password>goblin</password>
 					<locations>
 						<location>classpath:db/migration</location>
 					</locations>

@@ -3,7 +3,7 @@ package ar.utn.tup.goblinmaster.campaigns;
 import ar.utn.tup.goblinmaster.magic.dto.SpellListItem;
 import ar.utn.tup.goblinmaster.magic.service.SpellService;
 import ar.utn.tup.goblinmaster.feats.dto.FeatsResponse;
-import ar.utn.tup.goblinmaster.feats.sevice.FeatsService;
+import ar.utn.tup.goblinmaster.feats.service.FeatsService;
 import ar.utn.tup.goblinmaster.rules.RuleService;
 import ar.utn.tup.goblinmaster.rules.dto.RuleResponse;
 import lombok.RequiredArgsConstructor;

@@ -1,38 +1,129 @@
 package ar.utn.tup.goblinmaster.users;
 
-import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
+import ar.utn.tup.goblinmaster.common.exception.ConflictException;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
+import java.security.SecureRandom;
+import java.util.List;
 import java.util.Optional;
 
 @Service
 public class UserService {
-    private final UserRepository repo;
 
-    public UserService(UserRepository repo) {
+    private static final String CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+    private static final SecureRandom RANDOM = new SecureRandom();
+
+    private final UserRepository repo;
+    private final PasswordEncoder encoder;
+
+    public UserService(UserRepository repo, PasswordEncoder encoder) {
         this.repo = repo;
+        this.encoder = encoder;
     }
 
     public Optional<User> findActiveByEmail(String email) {
         return repo.findByEmailAndActiveTrue(email);
     }
 
+    /** Usuario autenticado de la petición actual. */
     public User getCurrentUser() {
-        Authentication auth = SecurityContextHolder.getContext().getAuthentication();
-        if (auth == null || auth.getName() == null) throw new SecurityException("No autenticado");
-        return repo.findByEmailAndActiveTrue(auth.getName()).orElseThrow(() -> new UserNotFoundException("Usuario no encontrado"));
+        return requireActive(SecurityContextHolder.getContext().getAuthentication());
+    }
+
+    /** Usuario activo asociado a la autenticación recibida. */
+    public User requireActive(Authentication auth) {
+        if (auth == null || auth.getName() == null) {
+            throw new SecurityException("No autenticado");
+        }
+        return repo.findByEmailAndActiveTrue(auth.getName())
+                .orElseThrow(() -> new UserNotFoundException("Usuario no encontrado"));
+    }
+
+    public static boolean isAdmin(User user) {
+        return user != null && user.getRole() == User.Role.ADMIN;
+    }
+
+    /** Crea un usuario con rol USER validando que email y username sean únicos. */
+    @Transactional
+    public User createUser(String username, String email, String rawPassword) {
+        String normalizedEmail = email.trim().toLowerCase();
+        String normalizedUsername = username.trim();
+        if (repo.findByEmail(normalizedEmail).isPresent()) {
+            throw new ConflictException("Ya existe una cuenta con ese email");
+        }
+        if (repo.findByUsername(normalizedUsername).isPresent()) {
+            throw new UsernameAlreadyExistsException("Ese nombre de usuario ya está en uso");
+        }
+        User u = User.builder()
+                .username(normalizedUsername)
+                .email(normalizedEmail)
+                .password(encoder.encode(rawPassword))
+                .role(User.Role.USER)
+                .userCode(generateUniqueUserCode())
+                .build();
+        return repo.save(u);
     }
 
     @Transactional
     public User updateUsername(String email, String newUsername) {
-        User u = repo.findByEmailAndActiveTrue(email).orElseThrow(() -> new ar.utn.tup.goblinmaster.users.UserNotFoundException("Usuario no encontrado"));
-        // comprobar unicidad
-        repo.findByUsername(newUsername)
+        User u = repo.findByEmailAndActiveTrue(email)
+                .orElseThrow(() -> new UserNotFoundException("Usuario no encontrado"));
+        String username = newUsername.trim();
+        repo.findByUsername(username)
                 .filter(existing -> !existing.getId().equals(u.getId()))
-                .ifPresent(existing -> { throw new UsernameAlreadyExistsException("Username ya registrado"); });
-        u.setUsername(newUsername);
+                .ifPresent(existing -> { throw new UsernameAlreadyExistsException("Ese nombre de usuario ya está en uso"); });
+        u.setUsername(username);
         return repo.save(u);
+    }
+
+    @Transactional
+    public void updateAvatar(User user, String url, String publicId) {
+        user.setAvatarUrl(url);
+        user.setAvatarPublicId(publicId);
+        repo.save(user);
+    }
+
+    // ---- Administración ----
+
+    @Transactional(readOnly = true)
+    public List<User> listActive() {
+        return repo.findAllByActiveTrue();
+    }
+
+    @Transactional(readOnly = true)
+    public List<User> listAll() {
+        return repo.findAll();
+    }
+
+    @Transactional
+    public void deactivate(Long id, User requester) {
+        User u = repo.findByIdAndActiveTrue(id)
+                .orElseThrow(() -> new UserNotFoundException("Usuario no encontrado"));
+        if (u.getId().equals(requester.getId())) {
+            throw new IllegalArgumentException("No podés desactivar tu propia cuenta");
+        }
+        u.setActive(false);
+        repo.save(u);
+    }
+
+    @Transactional
+    public User restore(Long id) {
+        User u = repo.findById(id).orElseThrow(() -> new UserNotFoundException("Usuario no encontrado"));
+        u.setActive(true);
+        return repo.save(u);
+    }
+
+    private String generateUniqueUserCode() {
+        for (int attempt = 0; attempt < 10; attempt++) {
+            StringBuilder sb = new StringBuilder("USR-");
+            for (int i = 0; i < 8; i++) sb.append(CODE_ALPHABET.charAt(RANDOM.nextInt(CODE_ALPHABET.length())));
+            String code = sb.toString();
+            if (repo.findByUserCode(code).isEmpty()) return code;
+        }
+        throw new IllegalStateException("No se pudo generar un código de usuario único");
     }
 }

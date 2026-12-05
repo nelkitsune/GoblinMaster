@@ -1,14 +1,11 @@
 package ar.utn.tup.goblinmaster.users.dto;
 
-import lombok.AllArgsConstructor;
-import lombok.Data;
-import lombok.NoArgsConstructor;
-
-@Data
-@NoArgsConstructor
-@AllArgsConstructor
-public class UserDto {
-    private Long id;
-    private String username;
-    private String email;
-}
+/** Usuario devuelto al iniciar sesión, registrarse o consultar /auth/me. */
+public record UserDto(
+        Long id,
+        String username,
+        String email,
+        String role,
+        String userCode,
+        String avatarUrl
+) {}

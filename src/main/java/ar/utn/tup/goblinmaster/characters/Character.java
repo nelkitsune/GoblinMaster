@@ -4,6 +4,13 @@ import ar.utn.tup.goblinmaster.users.User;
 import jakarta.persistence.*;
 import lombok.*;
 
+import java.time.Instant;
+
+/**
+ * Personaje jugador (PJ) o no jugador (PNJ).
+ * user: jugador al que pertenece (null en PNJ).
+ * createdBy: quien lo creó (normalmente el dueño de la campaña); define los permisos de edición.
+ */
 @Entity
 @Table(name = "characters")
 @Getter @Setter @NoArgsConstructor @AllArgsConstructor @Builder
@@ -14,7 +21,11 @@ public class Character {
 
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "user_id")
-    private User user; // nullable: NPC si es null
+    private User user;
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "created_by_user_id")
+    private User createdBy;
 
     @Column(name = "name", nullable = false, length = 120)
     private String name;
@@ -29,5 +40,5 @@ public class Character {
     private Boolean isNpc;
 
     @Column(name = "deleted_at")
-    private java.time.Instant deletedAt;
+    private Instant deletedAt;
 }

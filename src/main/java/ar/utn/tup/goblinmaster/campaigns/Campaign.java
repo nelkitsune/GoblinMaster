@@ -59,8 +59,12 @@ public class Campaign {
     @Column(name = "image_public_id", length = 200)
     private String imagePublicId; // nullable
 
+    @Builder.Default
+
     @OneToMany(mappedBy = "campaign", cascade = CascadeType.ALL, orphanRemoval = true)
     private Set<CampaignMember> members = new HashSet<>();
+
+    @Builder.Default
 
     @OneToMany(mappedBy = "campaign", cascade = CascadeType.ALL, orphanRemoval = true)
     private Set<CampaignCharacter> characters = new HashSet<>();

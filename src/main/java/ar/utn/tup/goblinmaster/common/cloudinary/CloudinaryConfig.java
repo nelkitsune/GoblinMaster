@@ -9,15 +9,12 @@ import java.util.Map;
 
 @Configuration
 public class CloudinaryConfig {
-    @Value("${CLOUDINARY_CLOUD_NAME}")
-    private String cloudName;
-    @Value("${CLOUDINARY_API_KEY}")
-    private String apiKey;
-    @Value("${CLOUDINARY_API_SECRET}")
-    private String apiSecret;
 
     @Bean
-    public Cloudinary cloudinary() {
+    public Cloudinary cloudinary(
+            @Value("${cloudinary.cloud-name}") String cloudName,
+            @Value("${cloudinary.api-key}") String apiKey,
+            @Value("${cloudinary.api-secret}") String apiSecret) {
         return new Cloudinary(Map.of(
                 "cloud_name", cloudName,
                 "api_key", apiKey,
@@ -25,4 +22,3 @@ public class CloudinaryConfig {
         ));
     }
 }
-

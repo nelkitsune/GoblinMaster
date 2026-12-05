@@ -1,4 +1,3 @@
-// ...new file...
 package ar.utn.tup.goblinmaster.users;
 
 public class UsernameAlreadyExistsException extends RuntimeException {
