@@ -1,145 +1,208 @@
-# Goblin Master · API
+<div align="center">
 
-Backend de **Goblin Master**, un asistente para directores de juego de *Pathfinder*. Este repositorio expone una API REST con:
+# 🎲 Goblin Master · API
 
-- autenticación por JWT;
-- campañas con jugadores, personajes y registro de experiencia;
-- el compendio de conjuros, dotes y reglas;
-- contenido casero (*homebrew*) que cada usuario crea y habilita en sus campañas.
+**El backend de un asistente para directores de juego de _Pathfinder_.**
+Campañas, personajes, experiencia y un compendio de conjuros, dotes y reglas, con contenido casero incluido.
 
-El frontend está en el repositorio `globinMasterFront` (Next.js) y consume esta API.
+<b>Español</b> · <a href="README.en.md">English</a>
 
-## Stack
+<br>
 
-| Componente | Versión |
+![Java](https://img.shields.io/badge/Java-21-ED8B00?style=for-the-badge&logo=openjdk&logoColor=white)
+![Spring Boot](https://img.shields.io/badge/Spring_Boot-3.5.6-6DB33F?style=for-the-badge&logo=springboot&logoColor=white)
+![Spring Security](https://img.shields.io/badge/Spring_Security-JWT-6DB33F?style=for-the-badge&logo=springsecurity&logoColor=white)
+![MySQL](https://img.shields.io/badge/MySQL-8.0-4479A1?style=for-the-badge&logo=mysql&logoColor=white)
+![Flyway](https://img.shields.io/badge/Flyway-migraciones-CC0200?style=for-the-badge&logo=flyway&logoColor=white)
+![Docker](https://img.shields.io/badge/Docker-Compose-2496ED?style=for-the-badge&logo=docker&logoColor=white)
+![Cloudinary](https://img.shields.io/badge/Cloudinary-imágenes-3448C5?style=for-the-badge&logo=cloudinary&logoColor=white)
+
+</div>
+
+---
+
+## ✨ Qué hace
+
+| | |
 |---|---|
-| Java | 21 |
-| Spring Boot | 3.5.6 (Web, Security, Data JPA, Validation) |
-| MySQL | 8.0 (con Docker) |
-| Flyway | migraciones versionadas en `src/main/resources/db/migration` |
-| JJWT | 0.11.5 |
-| Cloudinary | `cloudinary-http44` 1.39.0, para avatares e imágenes de campaña |
-| Lombok | generación de getters, setters y builders |
+| 🔐 **Autenticación JWT** | Registro, login y roles globales (`USER` / `ADMIN`) |
+| 🏰 **Campañas** | Dueño y jugadores, código de invitación, imagen de portada, campañas activas o archivadas |
+| 🧙 **Personajes** | PJ y PNJ vinculados a una o varias campañas |
+| 📈 **Experiencia** | Registro de XP por sesión y por participante |
+| 📖 **Compendio** | Conjuros (por clase y nivel), dotes con prerrequisitos y reglas |
+| 🛠️ **Contenido casero** | Cada usuario crea sus propios conjuros, dotes y reglas, y los habilita en sus campañas |
 
-Hibernate trabaja en modo `ddl-auto=validate`: el esquema lo define **solo Flyway**, nunca Hibernate.
+El frontend está en el repositorio **`globinMasterFront`** (Next.js) y consume esta API.
 
-## Requisitos
+## 🏗️ Arquitectura
 
-- JDK 21.
-- Docker con Docker Compose, para la base de datos local.
-- Una cuenta de Cloudinary, solo si vas a subir imágenes. Sin ella la aplicación arranca igual, pero las subidas fallan.
+```mermaid
+flowchart LR
+    U([👤 Usuario]) --> F[Next.js<br/>globinMasterFront]
+    F -- "REST + JWT" --> A[Spring Boot API<br/>:8080]
+    A -- "JPA / Hibernate" --> D[(MySQL 8.0<br/>:3307)]
+    A -- "subida de imágenes" --> C[☁️ Cloudinary]
+    M[Flyway] -. "migra al arrancar" .-> D
+```
 
-No hace falta instalar Maven: el repositorio incluye el wrapper (`./mvnw`, o `mvnw.cmd` en Windows).
+- Hibernate trabaja en modo `ddl-auto=validate`: **el esquema lo define solo Flyway**, nunca Hibernate.
+- El código está organizado **por funcionalidad**: cada paquete tiene su entidad, repositorio, servicio, controlador y DTOs.
 
-## Puesta en marcha
+## 🚀 Puesta en marcha
 
-1. Copiá el archivo de ejemplo y completá los valores:
+> **Requisitos:** JDK 21 y Docker con Docker Compose. No hace falta instalar Maven: el repositorio incluye el wrapper (`./mvnw`, o `mvnw.cmd` en Windows). Cloudinary solo hace falta para subir imágenes; sin esa cuenta la app arranca igual.
 
-   ```bash
-   cp .env.example .env
-   ```
+**1. Configurá las variables de entorno**
 
-   El archivo `.env` no se versiona. Spring Boot lo lee al arrancar (`spring.config.import=optional:file:.env[.properties]`) y Docker Compose también lo usa.
+```bash
+cp .env.example .env
+```
 
-2. Levantá MySQL. Queda expuesto en el puerto **3307** del host para no chocar con un MySQL local:
+El archivo `.env` no se versiona. Spring Boot lo lee al arrancar y Docker Compose también lo usa.
 
-   ```bash
-   docker compose up -d
-   ```
+**2. Levantá MySQL.** Queda en el puerto **3307** del host para no chocar con un MySQL local:
 
-3. Arrancá la API. Flyway aplica las migraciones pendientes al iniciar:
+```bash
+docker compose up -d
+```
 
-   ```bash
-   ./mvnw spring-boot:run
-   ```
+**3. Arrancá la API.** Flyway aplica las migraciones pendientes al iniciar:
 
-La API queda en `http://localhost:8080`.
+```bash
+./mvnw spring-boot:run
+```
 
-### Variables de entorno
+✅ La API queda en **http://localhost:8080**.
+
+<details>
+<summary><b>⚙️ Variables de entorno</b></summary>
+
+<br>
 
 | Variable | Obligatoria | Uso | Valor por defecto |
-|---|---|---|---|
-| `DB_URL` | no | URL JDBC de MySQL | `jdbc:mysql://localhost:3307/goblinmaster?...` |
-| `DB_USERNAME` | sí | Usuario de la base (Docker Compose también lo crea) | — |
-| `DB_PASSWORD` | sí | Contraseña de ese usuario | — |
-| `MYSQL_ROOT_PASSWORD` | sí, para Docker | Contraseña de root del contenedor | — |
-| `MYSQL_DATABASE` | no | Nombre de la base que crea el contenedor | `goblinmaster` |
-| `JWT_SECRET` | sí | Clave de firma de los tokens: al menos 32 bytes, en texto plano o Base64 | — |
-| `JWT_EXPIRATION_MS` | no | Duración del token | `3600000` (1 hora) |
-| `CLOUDINARY_CLOUD_NAME` | para imágenes | Credenciales de Cloudinary | — |
-| `CLOUDINARY_API_KEY` | para imágenes | Credenciales de Cloudinary | — |
-| `CLOUDINARY_API_SECRET` | para imágenes | Credenciales de Cloudinary | — |
-| `CORS_ALLOWED_ORIGINS` | no | Orígenes del frontend, separados por coma | `http://localhost:3000` |
-| `SERVER_PORT` | no | Puerto HTTP | `8080` |
-| `JPA_SHOW_SQL` | no | Imprimir el SQL generado | `false` |
+|---|:---:|---|---|
+| `DB_URL` | | URL JDBC de MySQL | `jdbc:mysql://localhost:3307/goblinmaster?...` |
+| `DB_USERNAME` | ✅ | Usuario de la base (Docker Compose también lo crea) | — |
+| `DB_PASSWORD` | ✅ | Contraseña de ese usuario | — |
+| `MYSQL_ROOT_PASSWORD` | ✅ Docker | Contraseña de root del contenedor | — |
+| `MYSQL_DATABASE` | | Nombre de la base que crea el contenedor | `goblinmaster` |
+| `JWT_SECRET` | ✅ | Clave de firma de los tokens: al menos 32 bytes, en texto plano o Base64 | — |
+| `JWT_EXPIRATION_MS` | | Duración del token | `3600000` (1 hora) |
+| `CLOUDINARY_CLOUD_NAME` | 🖼️ | Credenciales de Cloudinary | — |
+| `CLOUDINARY_API_KEY` | 🖼️ | Credenciales de Cloudinary | — |
+| `CLOUDINARY_API_SECRET` | 🖼️ | Credenciales de Cloudinary | — |
+| `CORS_ALLOWED_ORIGINS` | | Orígenes del frontend, separados por coma | `http://localhost:3000` |
+| `SERVER_PORT` | | Puerto HTTP | `8080` |
+| `JPA_SHOW_SQL` | | Imprimir el SQL generado | `false` |
+
+✅ obligatoria · 🖼️ solo para subir imágenes
 
 Ningún secreto tiene valor por defecto en `application.properties`. Si falta uno obligatorio, la aplicación no arranca.
 
-## Build y tests
+</details>
+
+<details>
+<summary><b>👑 Crear el primer administrador</b></summary>
+
+<br>
+
+Ningún endpoint otorga el rol `ADMIN`, a propósito: el registro siempre crea usuarios `USER`. Para el primer administrador:
+
+1. Registrá el usuario con `POST /auth/register`.
+2. Promovelo en la base, por ejemplo desde MySQL Workbench conectado a `127.0.0.1:3307`:
+
+   ```sql
+   UPDATE users SET role = 'ADMIN' WHERE email = 'admin@ejemplo.com';
+   ```
+
+3. Volvé a hacer login: el token anterior todavía tiene el rol `USER`.
+
+</details>
+
+## 🧪 Build y tests
 
 ```bash
-./mvnw clean package       # compila, corre los tests y genera target/GoblinMaster-0.0.1-SNAPSHOT.jar
+./mvnw clean package                                          # compila, testea y genera el .jar
 java -jar target/GoblinMaster-0.0.1-SNAPSHOT.jar
+
+./mvnw test -Dtest='CampaignAccessServiceTest,CharacterServiceTest'   # tests unitarios, sin base de datos
+./mvnw -DskipTests package                                    # compilar sin tests
 ```
 
-- Los tests unitarios (`CampaignAccessServiceTest`, `CharacterServiceTest`) no necesitan base de datos:
+`GoblinMasterApplicationTests` levanta el contexto completo, así que necesita MySQL corriendo y el `.env` completo.
 
-  ```bash
-  ./mvnw test -Dtest='CampaignAccessServiceTest,CharacterServiceTest'
-  ```
-
-- `GoblinMasterApplicationTests` levanta el contexto completo, así que necesita MySQL corriendo y el `.env` completo.
-- Para compilar sin correr tests: `./mvnw -DskipTests package`.
-
-## Estructura
+## 📁 Estructura
 
 ```
 src/main/java/ar/utn/tup/goblinmaster
-├── auth/           registro, login, /auth/me y el filtro JWT (auth/security)
+├── auth/           registro, login, /auth/me y el filtro JWT
 ├── users/          perfil propio, avatar y administración de usuarios
-├── campaigns/      campañas, miembros, código de invitación, imagen, homebrew habilitado
+├── campaigns/      campañas, miembros, invitaciones, imagen y homebrew habilitado
 │   ├── CampaignAccessService   chequeos compartidos de miembro y de dueño
 │   └── xplog/      registros de experiencia por sesión
 ├── characters/     personajes (PJ y PNJ) y su vínculo con campañas
 ├── magic/          conjuros, clases lanzadoras, escuelas y subescuelas
 ├── feats/          dotes, tipos y prerrequisitos (grupos y condiciones)
 ├── rules/          reglas oficiales y caseras
-├── config/         seguridad, CORS y Cloudinary
-└── common/web/     GlobalExceptionHandler y formato de error ApiError
+├── config/         seguridad y CORS
+└── common/         errores (GlobalExceptionHandler, ApiError) y Cloudinary
 ```
 
-## Modelo de datos
+## 🗃️ Modelo de datos
 
-- **users**: usuario con rol global `USER` o `ADMIN` y un `user_code` único para compartir.
-- **campaigns**: campaña con un dueño (`owner_id`), código de invitación (`join_code`), estado activo o archivado e imagen de portada.
-  - **campaign_members**: relación usuario–campaña con rol `OWNER` o `PLAYER`. Una campaña tiene un único `OWNER`; lo garantiza un índice único desde V41.
-- **characters**: personajes con `user_id` (dueño) y `created_by_user_id`.
-  - **campaign_characters**: vincula personajes con campañas. El borrado es lógico (*soft delete*).
-- **session_xp_log**: registro de experiencia otorgada en una campaña.
-- **spells**: conjuros.
-  - **spell_class_levels**: nivel del conjuro para cada clase.
-  - **spell_schools** y **spell_subschools**: escuelas y subescuelas.
-- **feats**: dotes.
-  - **prereq_groups** y **prereq_conditions**: prerrequisitos. Dentro de un grupo se exigen todas las condiciones; entre grupos alcanza con cumplir uno.
-- **rules**: reglas.
+```mermaid
+erDiagram
+    users ||--o{ campaign_members : "participa"
+    campaigns ||--o{ campaign_members : "tiene"
+    users ||--o{ characters : "posee"
+    characters ||--o{ campaign_characters : "se une"
+    campaigns ||--o{ campaign_characters : "incluye"
+    campaigns ||--o{ session_xp_log : "registra"
+    spell_schools ||--o{ spells : "clasifica"
+    spells ||--o{ spell_class_levels : "nivel por clase"
+    feats ||--o{ prereq_groups : "exige"
+    prereq_groups ||--o{ prereq_conditions : "contiene"
+    campaigns }o--o{ spells : "campaign_spells"
+    campaigns }o--o{ feats : "campaign_feats"
+    campaigns }o--o{ rules : "campaign_rules"
+```
 
-Conjuros, dotes y reglas son **oficiales** cuando no tienen dueño (`owner_user_id` nulo) y **caseros** cuando sí lo tienen. Una campaña habilita contenido casero mediante tres tablas de unión: `campaign_spells`, `campaign_feats` y `campaign_rules`.
+- **users** tiene un rol global `USER` o `ADMIN` y un `user_code` único para compartir.
+- **campaign_members** asigna el rol `OWNER` o `PLAYER`. Cada campaña tiene **un único `OWNER`**, garantizado por un índice único.
+- **Prerrequisitos de dotes:** dentro de un grupo se exigen todas las condiciones; entre grupos alcanza con cumplir uno.
+- **Oficial o casero:** un conjuro, dote o regla es *oficial* si no tiene dueño (`owner_user_id` nulo) y *casero* si lo tiene. Las campañas habilitan contenido casero con las tablas `campaign_spells`, `campaign_feats` y `campaign_rules`.
 
-## Seguridad y roles
+## 🔐 Seguridad y roles
 
-- **Autenticación.** `POST /auth/login` devuelve un JWT; el cliente lo envía como `Authorization: Bearer <token>`.
-  - El rol se lee de la base en cada petición, no del token. Un usuario desactivado deja de tener acceso aunque su token siga vigente.
-  - Una petición sin token o con un token inválido recibe `401`. Un usuario sin permiso recibe `403`.
-  - El login responde siempre "Credenciales inválidas", así no revela si el email existe.
-- **Roles globales.**
-  - `ADMIN`: crea contenido oficial y administra usuarios.
-  - `USER`: el resto.
-- **Roles de campaña.**
-  - `OWNER`: edita la campaña, gestiona jugadores, registra experiencia y habilita contenido casero.
-  - `PLAYER`: consulta la campaña y gestiona sus propios personajes.
-- **Visibilidad del contenido casero.** Lo ve solo su autor o los miembros de una campaña donde está habilitado. Para cualquier otro usuario responde `404`.
+```mermaid
+sequenceDiagram
+    participant C as Cliente
+    participant A as API
+    participant DB as MySQL
+    C->>A: POST /auth/login
+    A->>DB: verifica credenciales
+    A-->>C: { token, user }
+    C->>A: GET /api/... (Authorization: Bearer token)
+    A->>DB: lee rol y estado del usuario
+    A-->>C: 200 · 401 sin token válido · 403 sin permiso
+```
 
-### Formato de error
+- **El rol se lee de la base en cada petición**, no del token. Un usuario desactivado pierde el acceso aunque su token siga vigente.
+- El login responde siempre "Credenciales inválidas", así no revela si el email existe.
+
+| Rol | Alcance | Puede |
+|---|---|---|
+| `ADMIN` | global | Crear contenido oficial y administrar usuarios |
+| `USER` | global | Todo lo demás |
+| `OWNER` | campaña | Editar la campaña, gestionar jugadores, registrar XP y habilitar contenido casero |
+| `PLAYER` | campaña | Consultar la campaña y gestionar sus propios personajes |
+
+El contenido casero lo ve solo su autor o los miembros de una campaña donde está habilitado. Para cualquier otro usuario responde `404`.
+
+<details>
+<summary><b>⚠️ Formato de error</b></summary>
+
+<br>
 
 Todas las respuestas de error usan el mismo cuerpo:
 
@@ -155,113 +218,145 @@ Todas las respuestas de error usan el mismo cuerpo:
 ```
 
 | Situación | Código |
-|---|---|
+|---|:---:|
 | Validación | `400` |
 | Sin autenticar | `401` |
 | Sin permiso | `403` |
 | No encontrado | `404` |
 | Conflicto (dato duplicado o en uso) | `409` |
 | Archivo demasiado grande (más de 5 MB) | `413` |
-| Error no previsto | `500` con mensaje genérico; el detalle queda solo en el log |
+| Error no previsto (el detalle queda solo en el log) | `500` |
 
-## Endpoints
+</details>
 
-"Público" significa que no requiere sesión.
+## 📡 Endpoints
 
-### Autenticación y usuarios
+🌐 público · 🔑 con sesión · 👥 miembro de la campaña · 🏰 OWNER · 👑 ADMIN
 
-| Método | Ruta | Acceso |
-|---|---|---|
-| POST | `/auth/register` | público |
-| POST | `/auth/login` | público |
-| GET | `/auth/me` | sesión |
-| GET, PATCH | `/api/users/me` | sesión |
-| POST | `/api/users/me/avatar` (multipart `file`) | sesión |
-| GET | `/api/users`, `/api/users/all` | ADMIN |
-| POST | `/api/users` | ADMIN |
-| DELETE | `/api/users/{id}` | ADMIN |
-| POST | `/api/users/{id}/restore` | ADMIN |
+<details>
+<summary><b>Autenticación y usuarios</b></summary>
 
-### Campañas
+<br>
 
 | Método | Ruta | Acceso |
 |---|---|---|
-| POST | `/api/campaigns` | sesión (quien la crea queda como OWNER) |
-| GET | `/api/campaigns` (filtros `status`: `all`, `active` o `archived`; `name`) y `/api/campaigns/my` | sesión (solo las campañas de las que es miembro) |
-| GET | `/api/campaigns/{id}` | miembro |
-| PATCH | `/api/campaigns/{id}` | OWNER |
-| DELETE | `/api/campaigns/{id}` | OWNER |
-| POST | `/api/campaigns/join` (`{ "code": "…" }`) | sesión |
-| GET | `/api/campaigns/{id}/members` | miembro |
-| POST | `/api/campaigns/{id}/members` | OWNER |
-| DELETE | `/api/campaigns/{id}/members/{userId}` | OWNER |
-| POST | `/api/campaigns/{id}/transfer-owner` | OWNER |
-| GET | `/api/campaigns/{id}/characters` | miembro |
-| DELETE | `/api/campaigns/{id}/characters/{characterId}` | OWNER |
-| POST | `/api/campaigns/{id}/image` (multipart `file`) | OWNER |
-| GET | `/api/campaigns/{id}/homebrew` | miembro |
-| POST, DELETE | `/api/campaigns/{id}/homebrew/{spells\|feats\|rules}/{itemId}` | OWNER |
-| GET | `/api/campaigns/{id}/xp-logs` | miembro (paginado) |
-| GET | `/api/campaigns/{id}/xp-logs/by-participant/{userId}` | miembro |
-| POST | `/api/campaigns/{id}/xp-logs` | OWNER (el autor sale del token) |
+| `POST` | `/auth/register` | 🌐 |
+| `POST` | `/auth/login` | 🌐 |
+| `GET` | `/auth/me` | 🔑 |
+| `GET` `PATCH` | `/api/users/me` | 🔑 |
+| `POST` | `/api/users/me/avatar` (multipart `file`) | 🔑 |
+| `GET` | `/api/users`, `/api/users/all` | 👑 |
+| `POST` | `/api/users` | 👑 |
+| `DELETE` | `/api/users/{id}` | 👑 |
+| `POST` | `/api/users/{id}/restore` | 👑 |
 
-### Personajes
+</details>
+
+<details>
+<summary><b>Campañas</b></summary>
+
+<br>
 
 | Método | Ruta | Acceso |
 |---|---|---|
-| POST | `/api/characters` | sesión (el dueño sale del token) |
-| GET | `/api/characters` | sesión (solo los propios) |
-| GET, PATCH, DELETE | `/api/characters/{id}` | dueño, o OWNER de una campaña que lo contiene |
-| POST | `/api/characters/{id}/campaigns/{campaignId}` | miembro de la campaña y dueño del personaje, u OWNER |
+| `POST` | `/api/campaigns` | 🔑 quien la crea queda como OWNER |
+| `GET` | `/api/campaigns` (filtros `status`: `all`, `active` o `archived`; `name`) y `/api/campaigns/my` | 🔑 solo las campañas de las que es miembro |
+| `GET` | `/api/campaigns/{id}` | 👥 |
+| `PATCH` `DELETE` | `/api/campaigns/{id}` | 🏰 |
+| `POST` | `/api/campaigns/join` (`{ "code": "…" }`) | 🔑 |
+| `GET` | `/api/campaigns/{id}/members` | 👥 |
+| `POST` | `/api/campaigns/{id}/members` | 🏰 |
+| `DELETE` | `/api/campaigns/{id}/members/{userId}` | 🏰 |
+| `POST` | `/api/campaigns/{id}/transfer-owner` | 🏰 |
+| `GET` | `/api/campaigns/{id}/characters` | 👥 |
+| `DELETE` | `/api/campaigns/{id}/characters/{characterId}` | 🏰 |
+| `POST` | `/api/campaigns/{id}/image` (multipart `file`) | 🏰 |
+| `GET` | `/api/campaigns/{id}/homebrew` | 👥 |
+| `POST` `DELETE` | `/api/campaigns/{id}/homebrew/{spells\|feats\|rules}/{itemId}` | 🏰 |
+| `GET` | `/api/campaigns/{id}/xp-logs` | 👥 paginado |
+| `GET` | `/api/campaigns/{id}/xp-logs/by-participant/{userId}` | 👥 |
+| `POST` | `/api/campaigns/{id}/xp-logs` | 🏰 el autor sale del token |
 
-### Conjuros
+</details>
+
+<details>
+<summary><b>Personajes</b></summary>
+
+<br>
 
 | Método | Ruta | Acceso |
 |---|---|---|
-| GET | `/api/magic/spells?q=&official=` | público. Sin sesión, o con `official=true`, devuelve solo los oficiales; con sesión agrega los propios |
-| GET | `/api/magic/spells/{id}` | público (caseros: ver visibilidad) |
-| GET | `/api/magic/spells/by-class/{classId}` | público. Devuelve el nivel por clase en `classLevels` |
-| GET | `/api/magic/spells/by-class/{classId}/level/{level}` | público |
-| GET | `/api/magic/spells/mine` | sesión |
-| POST | `/api/magic/spells` | sesión. Lo que crea un ADMIN queda oficial |
-| PUT, DELETE | `/api/magic/spells/{id}` | dueño o ADMIN |
-| GET | `/api/magic/spell-classes` | público |
-| POST | `/api/magic/spell-classes` | ADMIN |
-| GET | `/api/magic/spell-schools`, `/{id}`, `/{id}/subschools` | público |
+| `POST` | `/api/characters` | 🔑 el dueño sale del token |
+| `GET` | `/api/characters` | 🔑 solo los propios |
+| `GET` `PATCH` `DELETE` | `/api/characters/{id}` | dueño, o OWNER de una campaña que lo contiene |
+| `POST` | `/api/characters/{id}/campaigns/{campaignId}` | miembro de la campaña y dueño del personaje, u OWNER |
+
+</details>
+
+<details>
+<summary><b>Conjuros</b></summary>
+
+<br>
+
+| Método | Ruta | Acceso |
+|---|---|---|
+| `GET` | `/api/magic/spells?q=&official=` | 🌐 sin sesión, o con `official=true`, devuelve solo los oficiales; con sesión agrega los propios |
+| `GET` | `/api/magic/spells/{id}` | 🌐 (los caseros siguen las reglas de visibilidad) |
+| `GET` | `/api/magic/spells/by-class/{classId}` | 🌐 incluye el nivel por clase en `classLevels` |
+| `GET` | `/api/magic/spells/by-class/{classId}/level/{level}` | 🌐 |
+| `GET` | `/api/magic/spells/mine` | 🔑 |
+| `POST` | `/api/magic/spells` | 🔑 lo que crea un ADMIN queda oficial |
+| `PUT` `DELETE` | `/api/magic/spells/{id}` | dueño o 👑 |
+| `GET` | `/api/magic/spell-classes` | 🌐 |
+| `POST` | `/api/magic/spell-classes` | 👑 |
+| `GET` | `/api/magic/spell-schools`, `/{id}`, `/{id}/subschools` | 🌐 |
 
 Las rutas heredadas `/api/magic/spells/{id}/campaigns/{campaignId}` y `/api/magic/spells/campaigns/{campaignId}/…` siguen disponibles y requieren sesión. El frontend usa las rutas `/homebrew` de campaña.
 
-### Dotes
+</details>
+
+<details>
+<summary><b>Dotes</b></summary>
+
+<br>
 
 | Método | Ruta | Acceso |
 |---|---|---|
-| GET | `/api/feats?page=&size=&tipo=&tipos=&q=` | público. Paginado: 12 por defecto, máximo 50; `q` busca por nombre |
-| GET | `/api/feats/{id}` | público (caseras: ver visibilidad) |
-| GET | `/api/feats/mine` | sesión |
-| POST | `/api/feats` | sesión. `official: true` solo lo puede usar un ADMIN |
-| PUT, DELETE | `/api/feats/{id}` | dueño o ADMIN. Borrar una dote que es prerrequisito de otra devuelve `409` |
+| `GET` | `/api/feats?page=&size=&tipo=&tipos=&q=` | 🌐 paginado: 12 por defecto, máximo 50; `q` busca por nombre |
+| `GET` | `/api/feats/{id}` | 🌐 (las caseras siguen las reglas de visibilidad) |
+| `GET` | `/api/feats/mine` | 🔑 |
+| `POST` | `/api/feats` | 🔑 `official: true` solo lo puede usar un ADMIN |
+| `PUT` `DELETE` | `/api/feats/{id}` | dueño o 👑. Borrar una dote que es prerrequisito de otra devuelve `409` |
 
-### Reglas
+</details>
+
+<details>
+<summary><b>Reglas</b></summary>
+
+<br>
 
 | Método | Ruta | Acceso |
 |---|---|---|
-| GET | `/api/rules` | público (solo oficiales) |
-| GET | `/api/rules/{id}` | público (caseras: ver visibilidad) |
-| GET | `/api/rules/mine` | sesión |
-| POST | `/api/rules` | sesión (queda casera) |
-| POST | `/api/rules/official` | ADMIN |
-| PATCH, DELETE | `/api/rules/{id}` | dueño o ADMIN |
+| `GET` | `/api/rules` | 🌐 solo oficiales |
+| `GET` | `/api/rules/{id}` | 🌐 (las caseras siguen las reglas de visibilidad) |
+| `GET` | `/api/rules/mine` | 🔑 |
+| `POST` | `/api/rules` | 🔑 queda casera |
+| `POST` | `/api/rules/official` | 👑 |
+| `PATCH` `DELETE` | `/api/rules/{id}` | dueño o 👑 |
 
-## Migraciones (Flyway)
+</details>
 
-### Convenciones
+## 🧬 Migraciones (Flyway)
 
-- Archivo `V<n>__descripcion_en_snake_case.sql`, con un número mayor que el último aplicado.
+- Los archivos se nombran `V<n>__descripcion_en_snake_case.sql`, con un número mayor que el último aplicado.
 - **Nunca se edita una migración ya aplicada.** Cualquier cambio va en una migración nueva.
-- Las migraciones son idempotentes cuando el cambio puede existir de antes: consultan `INFORMATION_SCHEMA` y ejecutan con `PREPARE`/`EXECUTE`.
+- Son idempotentes cuando el cambio puede existir de antes: consultan `INFORMATION_SCHEMA` y ejecutan con `PREPARE`/`EXECUTE`.
 - No se borran datos. Si hace falta normalizar, se corrige con `UPDATE` antes de agregar la restricción.
 
-### V35–V44
+<details>
+<summary><b>Qué cambia de V35 a V44</b></summary>
+
+<br>
 
 | Versión | Cambio |
 |---|---|
@@ -276,7 +371,12 @@ Las rutas heredadas `/api/magic/spells/{id}/campaigns/{campaignId}` y `/api/magi
 | V43 | Índices para las consultas frecuentes: conjuros por clase y nivel, dotes por tipo y nombre, personajes por usuario |
 | V44 | Restricciones CHECK (nivel de conjuro 0–9, PG máximos ≥ 0, XP ≥ 0) y unicidad de los grupos de prerrequisitos. Cada una se agrega solo si los datos existentes la cumplen |
 
-### Historia y recuperación
+</details>
+
+<details>
+<summary><b>🩹 Recuperación ante errores de checksum</b></summary>
+
+<br>
 
 El historial tiene un hueco en V18 y V19, y V29 fue modificada después de aplicarse en algunas bases. Si al arrancar Flyway informa un error de *checksum* o de versiones faltantes en una base local:
 
@@ -286,7 +386,7 @@ El historial tiene un hueco en V18 y V19, y V29 fue modificada después de aplic
   ./mvnw flyway:repair -Dflyway.url="$DB_URL" -Dflyway.user="$DB_USERNAME" -Dflyway.password="$DB_PASSWORD"
   ```
 
-- **Si los datos locales no importan**, recreá la base desde cero. Esto **borra el volumen de MySQL local**:
+- **Si los datos locales no importan**, recreá la base desde cero. ⚠️ Esto **borra el volumen de MySQL local**:
 
   ```bash
   docker compose down -v
@@ -294,3 +394,11 @@ El historial tiene un hueco en V18 y V19, y V29 fue modificada después de aplic
   ```
 
 Para ver el estado de las migraciones: `./mvnw flyway:info` con los mismos parámetros.
+
+</details>
+
+---
+
+<div align="center">
+<sub>Hecho con ☕ y 🎲 para directores de juego de Pathfinder.</sub>
+</div>
