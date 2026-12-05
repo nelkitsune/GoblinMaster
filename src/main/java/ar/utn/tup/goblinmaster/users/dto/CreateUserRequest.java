@@ -9,8 +9,8 @@ import jakarta.validation.constraints.Size;
 public record CreateUserRequest(
         @NotBlank @Size(min = 3, max = 50) String username,
         @NotBlank @Email @Size(max = 100) String email,
-        @NotBlank @Size(min = 8, max = 100, message = "La contraseña debe tener al menos 8 caracteres")
+        @NotBlank @Size(min = 8, max = 100, message = "{validation.password.size}")
         @Pattern(regexp = "^(?=.*[a-z])(?=.*[A-Z])(?=.*\\d).+$",
-                message = "La contraseña debe incluir mayúsculas, minúsculas y números")
+                message = "{validation.password.pattern}")
         String password
 ) {}

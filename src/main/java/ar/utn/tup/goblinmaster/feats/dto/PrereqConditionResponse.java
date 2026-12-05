@@ -15,4 +15,6 @@ public class PrereqConditionResponse {
     private String target;   // p.ej. STR, DEX, SKILL_NAME, CLASS, ALIGNMENT
     private Integer intValue; // p.ej. 13 (ABILITY_SCORE), 6 (BAB)
     private Long featId;     // cuando kind = FEAT
+    /** Nombre de la dote requerida en el idioma de la petición (kind = FEAT). */
+    private String featName;
 }

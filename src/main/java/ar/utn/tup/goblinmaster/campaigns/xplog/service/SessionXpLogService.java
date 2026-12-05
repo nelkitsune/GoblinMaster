@@ -1,5 +1,6 @@
 package ar.utn.tup.goblinmaster.campaigns.xplog.service;
 
+import ar.utn.tup.goblinmaster.common.i18n.Messages;
 import ar.utn.tup.goblinmaster.campaigns.CampaignAccessService;
 import ar.utn.tup.goblinmaster.campaigns.xplog.dto.CreateSessionXpLogRequest;
 import ar.utn.tup.goblinmaster.campaigns.xplog.dto.SessionXpLogResponse;
@@ -32,7 +33,7 @@ public class SessionXpLogService {
         access.ensureOwner(campaignId, auth);
         User author = userService.requireActive(auth);
         if (SessionXpLogMapper.parseParticipantsText(req.participantsText()).isEmpty()) {
-            throw new IllegalArgumentException("Incluí al menos un participante");
+            throw new IllegalArgumentException(Messages.t("validation.xp.participants.required"));
         }
         SessionXpLog saved = repo.save(SessionXpLogMapper.toEntity(req, campaignId, author.getId()));
         return SessionXpLogMapper.toResponse(saved);

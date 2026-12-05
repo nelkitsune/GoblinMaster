@@ -1,5 +1,6 @@
 package ar.utn.tup.goblinmaster.common.cloudinary;
 
+import ar.utn.tup.goblinmaster.common.i18n.Messages;
 import com.cloudinary.Cloudinary;
 import com.cloudinary.utils.ObjectUtils;
 import org.slf4j.Logger;
@@ -48,7 +49,7 @@ public class CloudinaryService {
                     bytes instanceof Number n ? n.longValue() : null
             );
         } catch (IOException e) {
-            throw new IllegalStateException("No se pudo subir la imagen. Intentá de nuevo.", e);
+            throw new IllegalStateException(Messages.t("error.image.upload"), e);
         }
     }
 
@@ -67,11 +68,11 @@ public class CloudinaryService {
 
     private void validate(MultipartFile file) {
         if (file == null || file.isEmpty())
-            throw new IllegalArgumentException("El archivo está vacío");
+            throw new IllegalArgumentException(Messages.t("error.image.empty"));
         if (file.getSize() > MAX_BYTES)
-            throw new IllegalArgumentException("La imagen supera el máximo de 5 MB");
+            throw new IllegalArgumentException(Messages.t("error.image.tooLarge"));
         String ct = file.getContentType();
         if (ct == null || !ALLOWED.contains(ct))
-            throw new IllegalArgumentException("Formato no permitido. Usá JPEG, PNG o WEBP");
+            throw new IllegalArgumentException(Messages.t("error.image.format"));
     }
 }

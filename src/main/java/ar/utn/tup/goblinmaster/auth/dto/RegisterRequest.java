@@ -6,15 +6,15 @@ import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
 
 public record RegisterRequest(
-        @NotBlank(message = "Ingresá un nombre de usuario")
-        @Size(min = 3, max = 50, message = "El nombre de usuario debe tener entre 3 y 50 caracteres")
+        @NotBlank(message = "{validation.username.required}")
+        @Size(min = 3, max = 50, message = "{validation.username.size}")
         String username,
-        @NotBlank(message = "Ingresá tu email") @Email(message = "El email no es válido") @Size(max = 100)
+        @NotBlank(message = "{validation.email.required}") @Email(message = "{validation.email.invalid}") @Size(max = 100)
         String email,
-        @NotBlank(message = "Ingresá una contraseña")
-        @Size(min = 8, max = 100, message = "La contraseña debe tener al menos 8 caracteres")
+        @NotBlank(message = "{validation.password.new.required}")
+        @Size(min = 8, max = 100, message = "{validation.password.size}")
         @Pattern(
                 regexp = "^(?=.*[a-z])(?=.*[A-Z])(?=.*\\d).+$",
-                message = "La contraseña debe incluir mayúsculas, minúsculas y números"
+                message = "{validation.password.pattern}"
         ) String password
 ) {}

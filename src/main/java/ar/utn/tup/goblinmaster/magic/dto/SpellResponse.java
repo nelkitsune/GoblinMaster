@@ -3,58 +3,45 @@ package ar.utn.tup.goblinmaster.magic.dto;
 import lombok.Getter;
 import lombok.Setter;
 
+import java.util.List;
 import java.util.Map;
 
+/** Ficha de un conjuro con los textos ya resueltos en el idioma de la petición. */
 @Getter
 @Setter
 public class SpellResponse {
     private Long id;
     private String name;
-    private String originalName;
+    /** Nombre en el otro idioma, si existe. */
+    private String alternateName;
     private String schoolCode;
     private String schoolName;
-
     private Long subschoolId;
+    private String subschoolCode;
     private String subschoolName;
-
     private String castingTime;
     private String rangeText;
     private String areaText;
     private String durationText;
     private String savingThrow;
     private boolean spellResistance;
-
     private boolean componentsV;
     private boolean componentsS;
     private boolean componentsM;
+    private boolean componentsF;
+    private boolean componentsDf;
     private String materialDesc;
-
+    private String focusDesc;
+    private String divineFocusDesc;
     private String source;
     private String summary;
     private String description;
-
     private String target;
     /** null en conjuros oficiales. */
     private Long ownerUserId;
-
-    private Map<String,Integer> classLevels;
-
-    // Métodos explícitos para compatibilidad con análisis estático
-    public void setSubschoolId(Long subschoolId) { this.subschoolId = subschoolId; }
-    public void setSubschoolName(String subschoolName) { this.subschoolName = subschoolName; }
-    public void setTarget(String target) { this.target = target; }
-
-    // nuevos componentes
-    private boolean componentsF;
-    private boolean componentsDf;
-
-    public void setComponentsF(boolean componentsF) { this.componentsF = componentsF; }
-    public void setComponentsDf(boolean componentsDf) { this.componentsDf = componentsDf; }
-
-    // descripciones de foco
-    private String focusDesc;
-    private String divineFocusDesc;
-
-    public void setFocusDesc(String focusDesc) { this.focusDesc = focusDesc; }
-    public void setDivineFocusDesc(String divineFocusDesc) { this.divineFocusDesc = divineFocusDesc; }
+    private Map<String, Integer> classLevels;
+    /** Idioma de los textos devueltos ("es" o "en"). */
+    private String contentLocale;
+    /** Idiomas en los que existe el conjuro. */
+    private List<String> availableLocales;
 }

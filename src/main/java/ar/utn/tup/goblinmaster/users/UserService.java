@@ -1,5 +1,7 @@
 package ar.utn.tup.goblinmaster.users;
 
+import ar.utn.tup.goblinmaster.common.i18n.Messages;
+import ar.utn.tup.goblinmaster.common.i18n.AppLocale;
 import ar.utn.tup.goblinmaster.common.exception.ConflictException;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
@@ -37,10 +39,10 @@ public class UserService {
     /** Usuario activo asociado a la autenticación recibida. */
     public User requireActive(Authentication auth) {
         if (auth == null || auth.getName() == null) {
-            throw new SecurityException("No autenticado");
+            throw new SecurityException(Messages.t("error.auth.required"));
         }
         return repo.findByEmailAndActiveTrue(auth.getName())
-                .orElseThrow(() -> new UserNotFoundException("Usuario no encontrado"));
+                .orElseThrow(() -> new UserNotFoundException(Messages.t("error.user.notFound")));
     }
 
     public static boolean isAdmin(User user) {
@@ -53,10 +55,10 @@ public class UserService {
         String normalizedEmail = email.trim().toLowerCase();
         String normalizedUsername = username.trim();
         if (repo.findByEmail(normalizedEmail).isPresent()) {
-            throw new ConflictException("Ya existe una cuenta con ese email");
+            throw new ConflictException(Messages.t("error.user.emailTaken"));
         }
         if (repo.findByUsername(normalizedUsername).isPresent()) {
-            throw new UsernameAlreadyExistsException("Ese nombre de usuario ya está en uso");
+            throw new UsernameAlreadyExistsException(Messages.t("error.user.usernameTaken"));
         }
         User u = User.builder()
                 .username(normalizedUsername)
@@ -64,6 +66,8 @@ public class UserService {
                 .password(encoder.encode(rawPassword))
                 .role(User.Role.USER)
                 .userCode(generateUniqueUserCode())
+                // El idioma con el que se registró (el de la interfaz en ese momento).
+                .locale(AppLocale.current())
                 .build();
         return repo.save(u);
     }
@@ -71,13 +75,20 @@ public class UserService {
     @Transactional
     public User updateUsername(String email, String newUsername) {
         User u = repo.findByEmailAndActiveTrue(email)
-                .orElseThrow(() -> new UserNotFoundException("Usuario no encontrado"));
+                .orElseThrow(() -> new UserNotFoundException(Messages.t("error.user.notFound")));
         String username = newUsername.trim();
         repo.findByUsername(username)
                 .filter(existing -> !existing.getId().equals(u.getId()))
-                .ifPresent(existing -> { throw new UsernameAlreadyExistsException("Ese nombre de usuario ya está en uso"); });
+                .ifPresent(existing -> { throw new UsernameAlreadyExistsException(Messages.t("error.user.usernameTaken")); });
         u.setUsername(username);
         return repo.save(u);
+    }
+
+    /** Guarda el idioma preferido de la interfaz ("es" o "en"). */
+    @Transactional
+    public User updateLocale(User user, String locale) {
+        user.setLocale(locale);
+        return repo.save(user);
     }
 
     @Transactional
@@ -102,9 +113,9 @@ public class UserService {
     @Transactional
     public void deactivate(Long id, User requester) {
         User u = repo.findByIdAndActiveTrue(id)
-                .orElseThrow(() -> new UserNotFoundException("Usuario no encontrado"));
+                .orElseThrow(() -> new UserNotFoundException(Messages.t("error.user.notFound")));
         if (u.getId().equals(requester.getId())) {
-            throw new IllegalArgumentException("No podés desactivar tu propia cuenta");
+            throw new IllegalArgumentException(Messages.t("error.user.deactivateSelf"));
         }
         u.setActive(false);
         repo.save(u);
@@ -112,7 +123,7 @@ public class UserService {
 
     @Transactional
     public User restore(Long id) {
-        User u = repo.findById(id).orElseThrow(() -> new UserNotFoundException("Usuario no encontrado"));
+        User u = repo.findById(id).orElseThrow(() -> new UserNotFoundException(Messages.t("error.user.notFound")));
         u.setActive(true);
         return repo.save(u);
     }
@@ -124,6 +135,6 @@ public class UserService {
             String code = sb.toString();
             if (repo.findByUserCode(code).isEmpty()) return code;
         }
-        throw new IllegalStateException("No se pudo generar un código de usuario único");
+        throw new IllegalStateException(Messages.t("error.user.codeGeneration"));
     }
 }

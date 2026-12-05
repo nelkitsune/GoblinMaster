@@ -12,5 +12,6 @@ public record UserResponse(
         String user_code,
         String role,
         String biography,
-        boolean active
+        boolean active,
+        String locale
 ) {}

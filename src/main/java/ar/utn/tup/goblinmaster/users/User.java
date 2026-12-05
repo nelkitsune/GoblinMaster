@@ -42,6 +42,11 @@ public class User {
     @Column(name = "avatar_public_id", length = 200)
     private String avatarPublicId; // nullable
 
+    /** Idioma preferido de la interfaz ("es" o "en"). */
+    @Column(name = "locale", nullable = false, columnDefinition = "CHAR(2)")
+    @Builder.Default
+    private String locale = "es";
+
     @PrePersist
     void prePersist() {
         // Generar un código único tipo USR-XXXXXXXX (hex de UUID truncado)

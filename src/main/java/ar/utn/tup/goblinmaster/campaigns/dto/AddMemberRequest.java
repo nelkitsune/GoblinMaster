@@ -8,6 +8,6 @@ import jakarta.validation.constraints.Pattern;
  * Solo se admite el rol PLAYER: la propiedad se cede con transfer-owner.
  */
 public record AddMemberRequest(
-        @NotNull(message = "Indicá el usuario") Long userId,
-        @Pattern(regexp = "PLAYER", message = "Solo se pueden agregar jugadores") String role
+        @NotNull(message = "{validation.member.user.required}") Long userId,
+        @Pattern(regexp = "PLAYER", message = "{validation.member.role.player}") String role
 ) { }

@@ -1,13 +1,16 @@
 package ar.utn.tup.goblinmaster.magic.controller;
 
 import ar.utn.tup.goblinmaster.common.exception.NotFoundException;
+import ar.utn.tup.goblinmaster.common.i18n.AppLocale;
+import ar.utn.tup.goblinmaster.common.i18n.LocalizedSort;
+import ar.utn.tup.goblinmaster.common.i18n.Messages;
 import ar.utn.tup.goblinmaster.magic.dto.SpellSchoolDTO;
 import ar.utn.tup.goblinmaster.magic.dto.SpellSubschoolDTO;
 import ar.utn.tup.goblinmaster.magic.entity.SpellSchool;
 import ar.utn.tup.goblinmaster.magic.entity.SpellSubschool;
 import ar.utn.tup.goblinmaster.magic.repository.SpellSchoolRepository;
 import ar.utn.tup.goblinmaster.magic.repository.SpellSubschoolRepository;
-import org.springframework.data.domain.Sort;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
@@ -17,6 +20,7 @@ import java.util.stream.Collectors;
 /** Escuelas de magia y sus subescuelas (datos de referencia, lectura pública). */
 @RestController
 @RequestMapping("/api/magic/spell-schools")
+@Transactional(readOnly = true)
 public class SpellSchoolController {
 
     private final SpellSchoolRepository repo;
@@ -29,32 +33,41 @@ public class SpellSchoolController {
 
     @GetMapping
     public List<SpellSchoolDTO> getAll() {
-        Map<Long, List<SpellSubschoolDTO>> subsBySchool = subsRepo.findAllWithSchool().stream()
-                .collect(Collectors.groupingBy(ss -> ss.getSchool().getId(),
-                        Collectors.mapping(SpellSchoolController::toDto, Collectors.toList())));
-        return repo.findAll(Sort.by("name")).stream()
-                .map(s -> new SpellSchoolDTO(s.getId(), s.getCode(), s.getName(),
-                        subsBySchool.getOrDefault(s.getId(), List.of())))
+        String lang = AppLocale.current();
+        Map<Long, List<SpellSubschool>> subsBySchool = subsRepo.findAllWithSchool().stream()
+                .collect(Collectors.groupingBy(ss -> ss.getSchool().getId()));
+        return repo.findAll().stream()
+                .sorted(LocalizedSort.byName(lang, (SpellSchool s) -> s.name(lang)))
+                .map(s -> toDto(s, subsBySchool.getOrDefault(s.getId(), List.of()), lang))
                 .toList();
     }
 
     @GetMapping("/{id}")
     public SpellSchoolDTO getById(@PathVariable Long id) {
-        SpellSchool s = repo.findById(id).orElseThrow(() -> new NotFoundException("Escuela no encontrada"));
-        return new SpellSchoolDTO(s.getId(), s.getCode(), s.getName(), subschoolsOf(id));
+        SpellSchool s = repo.findById(id).orElseThrow(SpellSchoolController::notFound);
+        return toDto(s, subsRepo.findBySchoolId(id), AppLocale.current());
     }
 
     @GetMapping("/{id}/subschools")
     public List<SpellSubschoolDTO> getSubschools(@PathVariable Long id) {
-        if (!repo.existsById(id)) throw new NotFoundException("Escuela no encontrada");
-        return subschoolsOf(id);
+        if (!repo.existsById(id)) throw notFound();
+        String lang = AppLocale.current();
+        return subschoolDtos(subsRepo.findBySchoolId(id), lang);
     }
 
-    private List<SpellSubschoolDTO> subschoolsOf(Long schoolId) {
-        return subsRepo.findBySchoolId(schoolId).stream().map(SpellSchoolController::toDto).toList();
+    private static SpellSchoolDTO toDto(SpellSchool s, List<SpellSubschool> subs, String lang) {
+        return new SpellSchoolDTO(s.getId(), s.getCode(), s.name(lang), subschoolDtos(subs, lang));
     }
 
-    private static SpellSubschoolDTO toDto(SpellSubschool ss) {
-        return new SpellSubschoolDTO(ss.getId(), ss.getName());
+    private static List<SpellSubschoolDTO> subschoolDtos(List<SpellSubschool> subs, String lang) {
+        return subs.stream()
+                .sorted(LocalizedSort.byName(lang, (SpellSubschool ss) -> ss.name(lang)))
+                .map(ss -> new SpellSubschoolDTO(ss.getId(), ss.getCode(), ss.name(lang)))
+                .toList();
+    }
+
+
+    private static NotFoundException notFound() {
+        return new NotFoundException(Messages.t("error.spellSchool.notFound"));
     }
 }

@@ -1,5 +1,6 @@
 package ar.utn.tup.goblinmaster.characters;
 
+import ar.utn.tup.goblinmaster.common.i18n.Messages;
 import ar.utn.tup.goblinmaster.campaigns.Campaign;
 import ar.utn.tup.goblinmaster.campaigns.CampaignAccessService;
 import ar.utn.tup.goblinmaster.campaigns.CampaignCharacter;
@@ -94,15 +95,15 @@ public class CharacterService {
         User me = userService.requireActive(auth);
         access.ensureMember(campaignId, auth);
         Character ch = characters.findByIdAndDeletedAtIsNull(characterId)
-                .orElseThrow(() -> new NotFoundException("Personaje no encontrado"));
+                .orElseThrow(() -> new NotFoundException(Messages.t("error.character.notFound")));
 
         boolean isCreator = ch.getCreatedBy() != null && ch.getCreatedBy().getId().equals(me.getId());
         boolean isAssigned = ch.getUser() != null && ch.getUser().getId().equals(me.getId());
         if (!isCreator && !isAssigned) {
-            throw new ForbiddenException("No podés sumar este personaje a la campaña");
+            throw new ForbiddenException(Messages.t("error.character.attachForbidden"));
         }
         if (ch.getUser() != null && !access.isMember(campaignId, ch.getUser().getEmail())) {
-            throw new IllegalArgumentException("El jugador asignado no participa de esta campaña");
+            throw new IllegalArgumentException(Messages.t("error.character.playerNotMember"));
         }
 
         Campaign campaign = access.requireCampaign(campaignId);
@@ -122,19 +123,19 @@ public class CharacterService {
     private User resolveAssignedUser(CharacterCreateRequest req) {
         if (Boolean.TRUE.equals(req.isNpc()) || req.userId() == null) return null;
         return users.findByIdAndActiveTrue(req.userId())
-                .orElseThrow(() -> new NotFoundException("El jugador asignado no existe"));
+                .orElseThrow(() -> new NotFoundException(Messages.t("error.character.playerNotFound")));
     }
 
     /** Devuelve el personaje si el usuario puede administrarlo; si no, 404 (no revela su existencia). */
     private Character requireManageable(Long id, Authentication auth) {
         User me = userService.requireActive(auth);
         Character c = characters.findByIdAndDeletedAtIsNull(id)
-                .orElseThrow(() -> new NotFoundException("Personaje no encontrado"));
+                .orElseThrow(() -> new NotFoundException(Messages.t("error.character.notFound")));
         boolean isCreator = c.getCreatedBy() != null && c.getCreatedBy().getId().equals(me.getId());
         boolean isAssigned = c.getUser() != null && c.getUser().getId().equals(me.getId());
         boolean ownsCampaign = campaignCharacters.existsActiveInCampaignOwnedBy(id, me.getEmail());
         if (!isCreator && !isAssigned && !ownsCampaign) {
-            throw new NotFoundException("Personaje no encontrado");
+            throw new NotFoundException(Messages.t("error.character.notFound"));
         }
         return c;
     }

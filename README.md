@@ -31,6 +31,7 @@ Campañas, personajes, experiencia y un compendio de conjuros, dotes y reglas, c
 | 📈 **Experiencia** | Registro de XP por sesión y por participante |
 | 📖 **Compendio** | Conjuros (por clase y nivel), dotes con prerrequisitos y reglas |
 | 🛠️ **Contenido casero** | Cada usuario crea sus propios conjuros, dotes y reglas, y los habilita en sus campañas |
+| 🌐 **Bilingüe** | Contenido y mensajes en español e inglés, con el contenido oficial de Pathfinder ya importado |
 
 El frontend está en el repositorio **`globinMasterFront`** (Next.js) y consume esta API.
 
@@ -145,7 +146,8 @@ src/main/java/ar/utn/tup/goblinmaster
 ├── feats/          dotes, tipos y prerrequisitos (grupos y condiciones)
 ├── rules/          reglas oficiales y caseras
 ├── config/         seguridad y CORS
-└── common/         errores (GlobalExceptionHandler, ApiError) y Cloudinary
+└── common/         errores (GlobalExceptionHandler, ApiError), Cloudinary,
+                    i18n (idioma y mensajes) y seed (importador del contenido oficial)
 ```
 
 ## 🗃️ Modelo de datos
@@ -162,6 +164,9 @@ erDiagram
     spells ||--o{ spell_class_levels : "nivel por clase"
     feats ||--o{ prereq_groups : "exige"
     prereq_groups ||--o{ prereq_conditions : "contiene"
+    spells ||--o{ spell_translations : "textos por idioma"
+    feats ||--o{ feat_translations : "textos por idioma"
+    rules ||--o{ rule_translations : "textos por idioma"
     campaigns }o--o{ spells : "campaign_spells"
     campaigns }o--o{ feats : "campaign_feats"
     campaigns }o--o{ rules : "campaign_rules"
@@ -171,6 +176,43 @@ erDiagram
 - **campaign_members** asigna el rol `OWNER` o `PLAYER`. Cada campaña tiene **un único `OWNER`**, garantizado por un índice único.
 - **Prerrequisitos de dotes:** dentro de un grupo se exigen todas las condiciones; entre grupos alcanza con cumplir uno.
 - **Oficial o casero:** un conjuro, dote o regla es *oficial* si no tiene dueño (`owner_user_id` nulo) y *casero* si lo tiene. Las campañas habilitan contenido casero con las tablas `campaign_spells`, `campaign_feats` y `campaign_rules`.
+
+## 🌐 Idiomas y contenido oficial
+
+La API responde en **español o inglés**. El idioma se resuelve en cada petición (`LangParamLocaleResolver`), en este orden:
+
+1. el parámetro `?lang=es|en`;
+2. el encabezado `Accept-Language`;
+3. `es` por defecto.
+
+**Contenido traducible.** Los textos de conjuros, dotes y reglas viven en `spell_translations`, `feat_translations` y `rule_translations`, con una fila por idioma (`locale` = `es` o `en`). La tabla base guarda solo lo que no depende del idioma. Los catálogos chicos (escuelas, subescuelas y clases) usan columnas `name_es` y `name_en`.
+
+- Si falta el idioma pedido, se usa el otro. La elección es **campo por campo**: un conjuro en español sin `duration` traducida muestra la duración en inglés.
+- Las respuestas agregan `contentLocale` (el idioma de la fila usada), `availableLocales` y `alternateName` (el nombre en el otro idioma).
+- Para crear o editar se envía `translations: { "es": {…}, "en": {…} }`, con al menos un idioma que tenga nombre. `GET /{id}/translations` devuelve las dos filas para el formulario.
+- La búsqueda `q` encuentra por nombre en cualquiera de los dos idiomas.
+
+**Mensajes.** Los errores de validación y de negocio salen de `messages.properties` (es) y `messages_en.properties`. Cada usuario guarda su idioma preferido en `users.locale` (`PATCH /api/users/me/preferences`).
+
+<details>
+<summary><b>📥 Importar el contenido oficial</b></summary>
+
+<br>
+
+El contenido oficial sale de dos proyectos de Foundry VTT: el **sistema PF1** (texto en inglés) y el módulo **pf1e-es** (traducción al español). Los dos usan GPLv3, y el texto del juego es OGL; los créditos están en `src/main/resources/seed/ATTRIBUTION.md`.
+
+Por ahora solo se importan las entradas **que ya tienen traducción al español**: 1683 conjuros, 227 dotes y 151 reglas (una por sección del manual).
+
+1. `tools/content-import/import_foundry.py` descarga las dos fuentes en commits fijos, une las entradas por su `_id` de Foundry y genera `src/main/resources/seed/official-content.json.gz`. El archivo generado ya está en el repositorio: este paso solo hace falta para actualizarlo. Ver `tools/content-import/README.md`.
+2. El backend lo carga con:
+
+   ```bash
+   ./mvnw spring-boot:run -Dspring-boot.run.arguments="--import-official --server.port=8081"
+   ```
+
+   Hace *upsert* por `external_id`, así que se puede correr varias veces sin duplicar nada (~25 s). El puerto 8081 evita chocar con un backend que ya esté en 8080. Cuando el log dice que terminó, cortá el proceso.
+
+</details>
 
 ## 🔐 Seguridad y roles
 
@@ -204,7 +246,7 @@ El contenido casero lo ve solo su autor o los miembros de una campaña donde est
 
 <br>
 
-Todas las respuestas de error usan el mismo cuerpo:
+Todas las respuestas de error usan el mismo cuerpo. `message` y `fieldErrors` vienen en el idioma de la petición:
 
 ```json
 {
@@ -245,6 +287,7 @@ Todas las respuestas de error usan el mismo cuerpo:
 | `GET` | `/auth/me` | 🔑 |
 | `GET` `PATCH` | `/api/users/me` | 🔑 |
 | `POST` | `/api/users/me/avatar` (multipart `file`) | 🔑 |
+| `PATCH` | `/api/users/me/preferences` (`{ "locale": "es" \| "en" }`) | 🔑 |
 | `GET` | `/api/users`, `/api/users/all` | 👑 |
 | `POST` | `/api/users` | 👑 |
 | `DELETE` | `/api/users/{id}` | 👑 |
@@ -307,6 +350,7 @@ Todas las respuestas de error usan el mismo cuerpo:
 | `GET` | `/api/magic/spells/mine` | 🔑 |
 | `POST` | `/api/magic/spells` | 🔑 lo que crea un ADMIN queda oficial |
 | `PUT` `DELETE` | `/api/magic/spells/{id}` | dueño o 👑 |
+| `GET` | `/api/magic/spells/{id}/translations` | dueño o 👑 |
 | `GET` | `/api/magic/spell-classes` | 🌐 |
 | `POST` | `/api/magic/spell-classes` | 👑 |
 | `GET` | `/api/magic/spell-schools`, `/{id}`, `/{id}/subschools` | 🌐 |
@@ -327,6 +371,7 @@ Las rutas heredadas `/api/magic/spells/{id}/campaigns/{campaignId}` y `/api/magi
 | `GET` | `/api/feats/mine` | 🔑 |
 | `POST` | `/api/feats` | 🔑 `official: true` solo lo puede usar un ADMIN |
 | `PUT` `DELETE` | `/api/feats/{id}` | dueño o 👑. Borrar una dote que es prerrequisito de otra devuelve `409` |
+| `GET` | `/api/feats/{id}/translations` | dueño o 👑 |
 
 </details>
 
@@ -343,6 +388,7 @@ Las rutas heredadas `/api/magic/spells/{id}/campaigns/{campaignId}` y `/api/magi
 | `POST` | `/api/rules` | 🔑 queda casera |
 | `POST` | `/api/rules/official` | 👑 |
 | `PATCH` `DELETE` | `/api/rules/{id}` | dueño o 👑 |
+| `GET` | `/api/rules/{id}/translations` | dueño o 👑 |
 
 </details>
 
@@ -370,6 +416,21 @@ Las rutas heredadas `/api/magic/spells/{id}/campaigns/{campaignId}` y `/api/magi
 | V42 | `feats.original_name` pasa a ser único por dueño, así una dote casera puede repetir el nombre de una oficial |
 | V43 | Índices para las consultas frecuentes: conjuros por clase y nivel, dotes por tipo y nombre, personajes por usuario |
 | V44 | Restricciones CHECK (nivel de conjuro 0–9, PG máximos ≥ 0, XP ≥ 0) y unicidad de los grupos de prerrequisitos. Cada una se agrega solo si los datos existentes la cumplen |
+
+</details>
+
+<details>
+<summary><b>Qué cambia de V45 a V49 (idiomas)</b></summary>
+
+<br>
+
+| Versión | Cambio |
+|---|---|
+| V45 | Crea `spell_translations`, `feat_translations` y `rule_translations`, y `external_id` único en conjuros, dotes y reglas. Copia los textos existentes a filas `es`; `original_name` pasa a una fila `en` |
+| V46 | Borra de las tablas base las columnas de texto que pasaron a las traducciones, incluido `feats.original_name` |
+| V47 | Escuelas, subescuelas y clases: `name` pasa a `name_es`, se agrega `name_en`, y las subescuelas ganan un `code` |
+| V48 | Agrega `GENERAL` a los tipos de dote |
+| V49 | `users.locale` (`es` por defecto) |
 
 </details>
 

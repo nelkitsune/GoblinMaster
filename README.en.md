@@ -31,10 +31,11 @@ Campaigns, characters, experience, and a compendium of spells, feats and rules, 
 | 📈 **Experience** | XP log per session and per participant |
 | 📖 **Compendium** | Spells (by class and level), feats with prerequisites, and rules |
 | 🛠️ **Homebrew** | Each user creates their own spells, feats and rules, and enables them in their campaigns |
+| 🌐 **Bilingual** | Content and messages in Spanish and English, with the official Pathfinder content already imported |
 
 The frontend lives in the **`globinMasterFront`** repository (Next.js) and consumes this API.
 
-> The app is in Spanish, so validation and error messages returned by the API are in Spanish too.
+> Spanish is the default language. Send `Accept-Language: en` (or `?lang=en`) to get content and messages in English.
 
 ## 🏗️ Architecture
 
@@ -147,7 +148,8 @@ src/main/java/ar/utn/tup/goblinmaster
 ├── feats/          feats, types and prerequisites (groups and conditions)
 ├── rules/          official and homebrew rules
 ├── config/         security and CORS
-└── common/         errors (GlobalExceptionHandler, ApiError) and Cloudinary
+└── common/         errors (GlobalExceptionHandler, ApiError), Cloudinary,
+                    i18n (language and messages) and seed (official content importer)
 ```
 
 ## 🗃️ Data model
@@ -164,6 +166,9 @@ erDiagram
     spells ||--o{ spell_class_levels : "level per class"
     feats ||--o{ prereq_groups : "requires"
     prereq_groups ||--o{ prereq_conditions : "contains"
+    spells ||--o{ spell_translations : "texts per language"
+    feats ||--o{ feat_translations : "texts per language"
+    rules ||--o{ rule_translations : "texts per language"
     campaigns }o--o{ spells : "campaign_spells"
     campaigns }o--o{ feats : "campaign_feats"
     campaigns }o--o{ rules : "campaign_rules"
@@ -173,6 +178,43 @@ erDiagram
 - **campaign_members** assigns the `OWNER` or `PLAYER` role. Each campaign has **exactly one `OWNER`**, enforced by a unique index.
 - **Feat prerequisites:** all conditions within a group are required; meeting any one group is enough.
 - **Official or homebrew:** a spell, feat or rule is *official* when it has no owner (`owner_user_id` is null) and *homebrew* when it does. Campaigns enable homebrew through the `campaign_spells`, `campaign_feats` and `campaign_rules` tables.
+
+## 🌐 Languages and official content
+
+The API answers in **Spanish or English**. The language is resolved per request (`LangParamLocaleResolver`), in this order:
+
+1. the `?lang=es|en` parameter;
+2. the `Accept-Language` header;
+3. `es` by default.
+
+**Translatable content.** Spell, feat and rule texts live in `spell_translations`, `feat_translations` and `rule_translations`, with one row per language (`locale` = `es` or `en`). The base table keeps only what doesn't depend on the language. The small catalogs (schools, subschools and classes) use `name_es` and `name_en` columns.
+
+- If the requested language is missing, the other one is used. The choice is made **field by field**: a Spanish spell without a translated `duration` shows the English duration.
+- Responses add `contentLocale` (the language of the row used), `availableLocales` and `alternateName` (the name in the other language).
+- To create or edit, send `translations: { "es": {…}, "en": {…} }`, with at least one language that has a name. `GET /{id}/translations` returns both rows for the form.
+- The `q` search matches names in either language.
+
+**Messages.** Validation and business errors come from `messages.properties` (es) and `messages_en.properties`. Each user stores their preferred language in `users.locale` (`PATCH /api/users/me/preferences`).
+
+<details>
+<summary><b>📥 Importing the official content</b></summary>
+
+<br>
+
+The official content comes from two Foundry VTT projects: the **PF1 system** (English text) and the **pf1e-es** module (Spanish translation). Both are GPLv3, and the game text is OGL; the credits are in `src/main/resources/seed/ATTRIBUTION.md`.
+
+For now, only entries **that already have a Spanish translation** are imported: 1683 spells, 227 feats and 151 rules (one per section of the rulebook).
+
+1. `tools/content-import/import_foundry.py` downloads both sources at pinned commits, joins the entries by their Foundry `_id` and generates `src/main/resources/seed/official-content.json.gz`. The generated file is already in the repository: you only need this step to refresh it. See `tools/content-import/README.en.md`.
+2. The backend loads it with:
+
+   ```bash
+   ./mvnw spring-boot:run -Dspring-boot.run.arguments="--import-official --server.port=8081"
+   ```
+
+   It upserts by `external_id`, so it can run several times without duplicating anything (~25 s). Port 8081 avoids clashing with a backend already running on 8080. Stop the process once the log says it finished.
+
+</details>
 
 ## 🔐 Security and roles
 
@@ -206,7 +248,7 @@ Homebrew content is visible only to its author and to members of a campaign wher
 
 <br>
 
-Every error response uses the same body:
+Every error response uses the same body. `message` and `fieldErrors` come in the request's language:
 
 ```json
 {
@@ -247,6 +289,7 @@ Every error response uses the same body:
 | `GET` | `/auth/me` | 🔑 |
 | `GET` `PATCH` | `/api/users/me` | 🔑 |
 | `POST` | `/api/users/me/avatar` (multipart `file`) | 🔑 |
+| `PATCH` | `/api/users/me/preferences` (`{ "locale": "es" \| "en" }`) | 🔑 |
 | `GET` | `/api/users`, `/api/users/all` | 👑 |
 | `POST` | `/api/users` | 👑 |
 | `DELETE` | `/api/users/{id}` | 👑 |
@@ -309,6 +352,7 @@ Every error response uses the same body:
 | `GET` | `/api/magic/spells/mine` | 🔑 |
 | `POST` | `/api/magic/spells` | 🔑 spells created by an ADMIN are official |
 | `PUT` `DELETE` | `/api/magic/spells/{id}` | owner or 👑 |
+| `GET` | `/api/magic/spells/{id}/translations` | owner or 👑 |
 | `GET` | `/api/magic/spell-classes` | 🌐 |
 | `POST` | `/api/magic/spell-classes` | 👑 |
 | `GET` | `/api/magic/spell-schools`, `/{id}`, `/{id}/subschools` | 🌐 |
@@ -329,6 +373,7 @@ The legacy routes `/api/magic/spells/{id}/campaigns/{campaignId}` and `/api/magi
 | `GET` | `/api/feats/mine` | 🔑 |
 | `POST` | `/api/feats` | 🔑 only an ADMIN can use `official: true` |
 | `PUT` `DELETE` | `/api/feats/{id}` | owner or 👑. Deleting a feat that is another feat's prerequisite returns `409` |
+| `GET` | `/api/feats/{id}/translations` | owner or 👑 |
 
 </details>
 
@@ -345,6 +390,7 @@ The legacy routes `/api/magic/spells/{id}/campaigns/{campaignId}` and `/api/magi
 | `POST` | `/api/rules` | 🔑 created as homebrew |
 | `POST` | `/api/rules/official` | 👑 |
 | `PATCH` `DELETE` | `/api/rules/{id}` | owner or 👑 |
+| `GET` | `/api/rules/{id}/translations` | owner or 👑 |
 
 </details>
 
@@ -372,6 +418,21 @@ The legacy routes `/api/magic/spells/{id}/campaigns/{campaignId}` and `/api/magi
 | V42 | `feats.original_name` becomes unique per owner, so a homebrew feat can share an official feat's name |
 | V43 | Indexes for frequent queries: spells by class and level, feats by type and name, characters by user |
 | V44 | CHECK constraints (spell level 0–9, max HP ≥ 0, XP ≥ 0) and unique prerequisite groups. Each one is added only if existing data satisfies it |
+
+</details>
+
+<details>
+<summary><b>What changed from V45 to V49 (languages)</b></summary>
+
+<br>
+
+| Version | Change |
+|---|---|
+| V45 | Creates `spell_translations`, `feat_translations` and `rule_translations`, plus a unique `external_id` on spells, feats and rules. Copies the existing texts to `es` rows; `original_name` becomes an `en` row |
+| V46 | Drops from the base tables the text columns that moved to the translations, including `feats.original_name` |
+| V47 | Schools, subschools and classes: `name` becomes `name_es`, `name_en` is added, and subschools get a `code` |
+| V48 | Adds `GENERAL` to the feat types |
+| V49 | `users.locale` (`es` by default) |
 
 </details>
 

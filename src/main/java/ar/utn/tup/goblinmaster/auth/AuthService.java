@@ -1,5 +1,6 @@
 package ar.utn.tup.goblinmaster.auth;
 
+import ar.utn.tup.goblinmaster.common.i18n.Messages;
 import ar.utn.tup.goblinmaster.auth.dto.AuthResponse;
 import ar.utn.tup.goblinmaster.auth.dto.LoginRequest;
 import ar.utn.tup.goblinmaster.auth.dto.RegisterRequest;
@@ -46,7 +47,7 @@ public class AuthService {
         Authentication authentication = authManager.authenticate(
                 new UsernamePasswordAuthenticationToken(email, req.password()));
         User u = users.findByEmail(authentication.getName())
-                .orElseThrow(() -> new BadCredentialsException("Credenciales inválidas"));
+                .orElseThrow(() -> new BadCredentialsException(Messages.t("error.auth.badCredentials")));
         return buildResponse(u);
     }
 

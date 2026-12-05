@@ -1,6 +1,7 @@
 package ar.utn.tup.goblinmaster.users;
 
 import ar.utn.tup.goblinmaster.users.dto.CreateUserRequest;
+import ar.utn.tup.goblinmaster.users.dto.UpdatePreferencesRequest;
 import ar.utn.tup.goblinmaster.users.dto.UpdateUserRequest;
 import ar.utn.tup.goblinmaster.users.dto.UserResponse;
 import jakarta.validation.Valid;
@@ -33,6 +34,13 @@ public class UserController {
     public UserResponse updateMe(@Valid @RequestBody UpdateUserRequest req, Authentication auth) {
         User current = userService.requireActive(auth);
         return UserMapper.toResponse(userService.updateUsername(current.getEmail(), req.username()));
+    }
+
+    /** Preferencias del usuario autenticado: por ahora, el idioma de la interfaz. */
+    @PatchMapping("/me/preferences")
+    public UserResponse updatePreferences(@Valid @RequestBody UpdatePreferencesRequest req, Authentication auth) {
+        User current = userService.requireActive(auth);
+        return UserMapper.toResponse(userService.updateLocale(current, req.locale()));
     }
 
     // ---- Administración (solo ADMIN) ----

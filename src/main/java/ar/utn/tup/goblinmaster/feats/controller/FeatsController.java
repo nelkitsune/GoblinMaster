@@ -1,5 +1,7 @@
 package ar.utn.tup.goblinmaster.feats.controller;
 
+import ar.utn.tup.goblinmaster.common.i18n.Messages;
+import ar.utn.tup.goblinmaster.feats.dto.FeatTextDto;
 import ar.utn.tup.goblinmaster.feats.dto.FeatsRequest;
 import ar.utn.tup.goblinmaster.feats.dto.FeatsResponse;
 import ar.utn.tup.goblinmaster.feats.entity.Feats;
@@ -7,7 +9,6 @@ import ar.utn.tup.goblinmaster.feats.service.FeatsService;
 import jakarta.validation.Valid;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
-import org.springframework.data.domain.Sort;
 import org.springframework.data.web.PageableDefault;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -17,6 +18,7 @@ import org.springframework.web.bind.annotation.*;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 
 @RestController
 @RequestMapping("/api/feats")
@@ -35,12 +37,12 @@ public class FeatsController {
      */
     @GetMapping
     public Page<FeatsResponse> getFeats(
-            @PageableDefault(size = 12, sort = "name", direction = Sort.Direction.ASC) Pageable pageable,
+            @PageableDefault(size = 12) Pageable pageable,
             @RequestParam(value = "tipo", required = false) String tipo,
             @RequestParam(value = "tipos", required = false) String tiposCsv,
             @RequestParam(value = "q", required = false) String q) {
         if (pageable.getPageSize() > MAX_PAGE_SIZE) {
-            throw new IllegalArgumentException("El tamaño de página máximo es " + MAX_PAGE_SIZE);
+            throw new IllegalArgumentException(Messages.t("error.pageSize.max", MAX_PAGE_SIZE));
         }
         return service.getFeats(pageable, parseTipos(tipo, tiposCsv), q);
     }
@@ -48,6 +50,12 @@ public class FeatsController {
     @GetMapping("/{id}")
     public FeatsResponse getFeatById(@PathVariable Long id, Authentication auth) {
         return service.getFeatById(id, auth);
+    }
+
+    /** Textos guardados por idioma, para editar la dote (dueño o ADMIN). */
+    @GetMapping("/{id}/translations")
+    public Map<String, FeatTextDto> translations(@PathVariable Long id, Authentication auth) {
+        return service.translations(id, auth);
     }
 
     /** Dotes caseras del usuario. */
@@ -107,7 +115,7 @@ public class FeatsController {
                 tipos.add(Feats.Tipo.valueOf(tipo.trim().toUpperCase(Locale.ROOT)));
             }
         } catch (IllegalArgumentException ex) {
-            throw new IllegalArgumentException("Tipo de dote inválido");
+            throw new IllegalArgumentException(Messages.t("error.feat.invalidType"));
         }
         return tipos;
     }

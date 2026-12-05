@@ -4,6 +4,6 @@ import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.NotBlank;
 
 public record LoginRequest(
-        @NotBlank(message = "Ingresá tu email") @Email(message = "El email no es válido") String email,
-        @NotBlank(message = "Ingresá tu contraseña") String password
+        @NotBlank(message = "{validation.email.required}") @Email(message = "{validation.email.invalid}") String email,
+        @NotBlank(message = "{validation.password.required}") String password
 ) {}

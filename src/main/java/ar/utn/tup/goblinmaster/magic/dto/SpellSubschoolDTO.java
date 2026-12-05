@@ -1,17 +1,4 @@
-
 package ar.utn.tup.goblinmaster.magic.dto;
 
-import lombok.Getter;
-import lombok.NoArgsConstructor;
-import lombok.Setter;
-import lombok.AllArgsConstructor;
-
-@Getter
-@Setter
-@NoArgsConstructor
-@AllArgsConstructor
-public class SpellSubschoolDTO {
-    private Long id;
-    private String name;
-}
-
+/** Subescuela con el nombre en el idioma de la petición. */
+public record SpellSubschoolDTO(Long id, String code, String name) {}

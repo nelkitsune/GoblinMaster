@@ -1,5 +1,6 @@
 package ar.utn.tup.goblinmaster.campaigns;
 
+import ar.utn.tup.goblinmaster.common.i18n.Messages;
 import ar.utn.tup.goblinmaster.campaigns.CampaignMember.CampaignRole;
 import ar.utn.tup.goblinmaster.campaigns.dto.*;
 import ar.utn.tup.goblinmaster.common.exception.ConflictException;
@@ -73,7 +74,7 @@ public class CampaignService {
             case "active" -> true;
             case "archived" -> false;
             case "all" -> null;
-            default -> throw new IllegalArgumentException("Estado inválido: usá all, active o archived");
+            default -> throw new IllegalArgumentException(Messages.t("error.campaign.invalidStatus"));
         };
         String nameFilter = (name == null || name.isBlank()) ? null : name.trim();
         return campaigns.findUserCampaignsWithFilters(user.getId(), active, nameFilter).stream()
@@ -130,9 +131,9 @@ public class CampaignService {
         access.ensureOwner(campaignId, auth);
         Campaign c = access.requireCampaign(campaignId);
         User u = users.findByIdAndActiveTrue(req.userId())
-                .orElseThrow(() -> new NotFoundException("Usuario no encontrado"));
+                .orElseThrow(() -> new NotFoundException(Messages.t("error.user.notFound")));
         if (members.existsByCampaignIdAndUserId(campaignId, u.getId())) {
-            throw new ConflictException("El usuario ya participa de la campaña");
+            throw new ConflictException(Messages.t("error.campaign.alreadyMember"));
         }
         members.save(CampaignMember.builder().campaign(c).user(u).role(CampaignRole.PLAYER).build());
     }
@@ -143,9 +144,9 @@ public class CampaignService {
         CampaignMember target = members.findAllByCampaignId(campaignId).stream()
                 .filter(m -> m.getUser().getId().equals(userId))
                 .findFirst()
-                .orElseThrow(() -> new NotFoundException("El usuario no participa de la campaña"));
+                .orElseThrow(() -> new NotFoundException(Messages.t("error.campaign.userNotMember")));
         if (target.getRole() == CampaignRole.OWNER) {
-            throw new IllegalStateException("No se puede quitar al dueño. Transferí la campaña primero.");
+            throw new IllegalStateException(Messages.t("error.campaign.removeOwner"));
         }
         members.deleteByCampaignIdAndUserId(campaignId, userId);
     }
@@ -159,14 +160,14 @@ public class CampaignService {
         access.ensureOwner(campaignId, auth);
         User current = userService.requireActive(auth);
         if (current.getId().equals(toUserId)) {
-            throw new IllegalArgumentException("Ya sos el dueño de esta campaña");
+            throw new IllegalArgumentException(Messages.t("error.campaign.alreadyOwner"));
         }
         Campaign c = access.requireCampaign(campaignId);
         List<CampaignMember> all = members.findAllByCampaignId(campaignId);
         CampaignMember target = all.stream()
                 .filter(m -> m.getUser().getId().equals(toUserId))
                 .findFirst()
-                .orElseThrow(() -> new NotFoundException("El nuevo dueño debe participar de la campaña"));
+                .orElseThrow(() -> new NotFoundException(Messages.t("error.campaign.newOwnerNotMember")));
 
         // Primero se degrada al dueño actual y se sincroniza: el índice uq_cm_single_owner
         // no admite dos OWNER en la misma campaña, ni siquiera de forma transitoria.
@@ -187,10 +188,10 @@ public class CampaignService {
         String normalized = code.trim().toUpperCase(Locale.ROOT);
         Campaign campaign = campaigns.findByJoinCode(normalized);
         if (campaign == null || !Boolean.TRUE.equals(campaign.getActive())) {
-            throw new NotFoundException("No existe una campaña activa con ese código");
+            throw new NotFoundException(Messages.t("error.campaign.codeNotFound"));
         }
         if (members.existsByCampaignIdAndUserId(campaign.getId(), user.getId())) {
-            throw new ConflictException("Ya participás de esta campaña");
+            throw new ConflictException(Messages.t("error.campaign.alreadyJoined"));
         }
         members.save(CampaignMember.builder().campaign(campaign).user(user).role(CampaignRole.PLAYER).build());
         return toDto(campaign, members.findAllByCampaignId(campaign.getId()).size());
@@ -219,7 +220,7 @@ public class CampaignService {
     public void removeCharacterFromCampaign(Long campaignId, Long characterId, Authentication auth) {
         access.ensureOwner(campaignId, auth);
         CampaignCharacter cc = campaignCharacters.findByCampaignIdAndCharacterId(campaignId, characterId)
-                .orElseThrow(() -> new NotFoundException("El personaje no está en la campaña"));
+                .orElseThrow(() -> new NotFoundException(Messages.t("error.campaign.characterNotInCampaign")));
         cc.setDeletedAt(Instant.now());
         campaignCharacters.save(cc);
     }
@@ -243,7 +244,7 @@ public class CampaignService {
             String code = sb.toString();
             if (!campaigns.existsByJoinCode(code)) return code;
         }
-        throw new IllegalStateException("No se pudo generar un código de invitación único");
+        throw new IllegalStateException(Messages.t("error.campaign.codeGeneration"));
     }
 
     private CampaignResponse toDto(Campaign c, long membersCount) {

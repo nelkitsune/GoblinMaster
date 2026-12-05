@@ -27,9 +27,10 @@ public interface FeatsRepository extends JpaRepository<Feats, Long>, JpaSpecific
       left join fetch f.prereqGroups pg
       left join fetch pg.conditions c
       where f.owner.email = :email
-      order by f.name
       """)
     List<Feats> findByOwnerEmailConPrereqs(@Param("email") String email);
+
+    Optional<Feats> findByExternalId(String externalId);
 
     /** ¿Alguna otra dote exige esta como prerrequisito? */
     @Query("select count(c) > 0 from PrereqCondition c where c.featId = :featId and c.group.feat.id <> :featId")

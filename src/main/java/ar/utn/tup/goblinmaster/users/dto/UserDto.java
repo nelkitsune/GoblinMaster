@@ -7,5 +7,7 @@ public record UserDto(
         String email,
         String role,
         String userCode,
-        String avatarUrl
+        String avatarUrl,
+        /** Idioma preferido de la interfaz ("es" o "en"). */
+        String locale
 ) {}

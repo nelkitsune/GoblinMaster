@@ -1,5 +1,6 @@
 package ar.utn.tup.goblinmaster.auth.security;
 
+import ar.utn.tup.goblinmaster.common.i18n.Messages;
 import ar.utn.tup.goblinmaster.common.web.ApiError;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.servlet.http.HttpServletRequest;
@@ -29,13 +30,13 @@ public class JsonSecurityHandlers {
     /** Sin credenciales o con un token inválido: 401. */
     public AuthenticationEntryPoint authenticationEntryPoint() {
         return (request, response, ex) ->
-                write(response, request, HttpStatus.UNAUTHORIZED, "Necesitás iniciar sesión");
+                write(response, request, HttpStatus.UNAUTHORIZED, Messages.t("error.auth.required"));
     }
 
     /** Autenticado pero sin el rol requerido: 403. */
     public AccessDeniedHandler accessDeniedHandler() {
         return (request, response, ex) ->
-                write(response, request, HttpStatus.FORBIDDEN, "No tenés permiso para realizar esta acción");
+                write(response, request, HttpStatus.FORBIDDEN, Messages.t("error.forbidden"));
     }
 
     private void write(HttpServletResponse response, HttpServletRequest request, HttpStatus status, String message)

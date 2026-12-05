@@ -1,5 +1,6 @@
 package ar.utn.tup.goblinmaster.common.web;
 
+import ar.utn.tup.goblinmaster.common.i18n.Messages;
 import ar.utn.tup.goblinmaster.common.exception.ConflictException;
 import ar.utn.tup.goblinmaster.common.exception.ForbiddenException;
 import ar.utn.tup.goblinmaster.common.exception.NotFoundException;
@@ -48,7 +49,7 @@ public class GlobalExceptionHandler {
         Map<String, String> fields = new LinkedHashMap<>();
         ex.getBindingResult().getFieldErrors()
                 .forEach(err -> fields.putIfAbsent(err.getField(), err.getDefaultMessage()));
-        String message = fields.isEmpty() ? "Datos inválidos" : fields.values().iterator().next();
+        String message = fields.isEmpty() ? Messages.t("error.invalidData") : fields.values().iterator().next();
         ApiError body = new ApiError(Instant.now(), 400, "BAD_REQUEST", message, req.getRequestURI(), fields);
         return ResponseEntity.badRequest().body(body);
     }
@@ -56,7 +57,7 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(ConstraintViolationException.class)
     public ResponseEntity<ApiError> handleConstraint(ConstraintViolationException ex, HttpServletRequest req) {
         String message = ex.getConstraintViolations().stream()
-                .findFirst().map(v -> v.getMessage()).orElse("Datos inválidos");
+                .findFirst().map(v -> v.getMessage()).orElse(Messages.t("error.invalidData"));
         return build(HttpStatus.BAD_REQUEST, message, req);
     }
 
@@ -69,59 +70,59 @@ public class GlobalExceptionHandler {
     })
     public ResponseEntity<ApiError> handleBadRequest(Exception ex, HttpServletRequest req) {
         String message = ex instanceof MethodArgumentTypeMismatchException mm
-                ? "Parámetro inválido: " + mm.getName()
+                ? Messages.t("error.param.invalid", mm.getName())
                 : ex.getMessage();
         return build(HttpStatus.BAD_REQUEST, message, req);
     }
 
     @ExceptionHandler(HttpMessageNotReadableException.class)
     public ResponseEntity<ApiError> handleUnreadable(HttpMessageNotReadableException ex, HttpServletRequest req) {
-        return build(HttpStatus.BAD_REQUEST, "El cuerpo de la solicitud no es válido", req);
+        return build(HttpStatus.BAD_REQUEST, Messages.t("error.invalidBody"), req);
     }
 
     @ExceptionHandler(DisabledException.class)
     public ResponseEntity<ApiError> handleDisabled(DisabledException ex, HttpServletRequest req) {
-        return build(HttpStatus.UNAUTHORIZED, "Credenciales inválidas", req);
+        return build(HttpStatus.UNAUTHORIZED, Messages.t("error.auth.badCredentials"), req);
     }
 
     @ExceptionHandler(AuthenticationException.class)
     public ResponseEntity<ApiError> handleAuthentication(AuthenticationException ex, HttpServletRequest req) {
-        return build(HttpStatus.UNAUTHORIZED, "Credenciales inválidas", req);
+        return build(HttpStatus.UNAUTHORIZED, Messages.t("error.auth.badCredentials"), req);
     }
 
     @ExceptionHandler({ForbiddenException.class, SecurityException.class, AccessDeniedException.class})
     public ResponseEntity<ApiError> handleForbidden(RuntimeException ex, HttpServletRequest req) {
         String message = ex.getMessage() != null && !ex.getMessage().isBlank()
                 ? ex.getMessage()
-                : "No tenés permiso para realizar esta acción";
+                : Messages.t("error.forbidden");
         if (ex instanceof AccessDeniedException && "Access Denied".equals(message)) {
-            message = "No tenés permiso para realizar esta acción";
+            message = "{error.forbidden}";
         }
         return build(HttpStatus.FORBIDDEN, message, req);
     }
 
     @ExceptionHandler({NotFoundException.class, UserNotFoundException.class, EntityNotFoundException.class})
     public ResponseEntity<ApiError> handleNotFound(RuntimeException ex, HttpServletRequest req) {
-        return build(HttpStatus.NOT_FOUND, ex.getMessage() != null ? ex.getMessage() : "Recurso no encontrado", req);
+        return build(HttpStatus.NOT_FOUND, ex.getMessage() != null ? ex.getMessage() : Messages.t("error.notFound"), req);
     }
 
     @ExceptionHandler(NoSuchElementException.class)
     public ResponseEntity<ApiError> handleNoSuchElement(NoSuchElementException ex, HttpServletRequest req) {
         // orElseThrow() sin mensaje produce "No value present": lo reemplazamos.
         String message = ex.getMessage() == null || ex.getMessage().equals("No value present")
-                ? "Recurso no encontrado"
+                ? Messages.t("error.notFound")
                 : ex.getMessage();
         return build(HttpStatus.NOT_FOUND, message, req);
     }
 
     @ExceptionHandler(NoResourceFoundException.class)
     public ResponseEntity<ApiError> handleNoResource(NoResourceFoundException ex, HttpServletRequest req) {
-        return build(HttpStatus.NOT_FOUND, "Ruta inexistente", req);
+        return build(HttpStatus.NOT_FOUND, Messages.t("error.noRoute"), req);
     }
 
     @ExceptionHandler(HttpRequestMethodNotSupportedException.class)
     public ResponseEntity<ApiError> handleMethod(HttpRequestMethodNotSupportedException ex, HttpServletRequest req) {
-        return build(HttpStatus.METHOD_NOT_ALLOWED, "Método no permitido", req);
+        return build(HttpStatus.METHOD_NOT_ALLOWED, Messages.t("error.methodNotAllowed"), req);
     }
 
     @ExceptionHandler({ConflictException.class, UsernameAlreadyExistsException.class})
@@ -132,12 +133,12 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(DataIntegrityViolationException.class)
     public ResponseEntity<ApiError> handleIntegrity(DataIntegrityViolationException ex, HttpServletRequest req) {
         log.warn("Violación de integridad en {}: {}", req.getRequestURI(), ex.getMostSpecificCause().getMessage());
-        return build(HttpStatus.CONFLICT, "La operación entra en conflicto con datos existentes", req);
+        return build(HttpStatus.CONFLICT, Messages.t("error.conflict"), req);
     }
 
     @ExceptionHandler(MaxUploadSizeExceededException.class)
     public ResponseEntity<ApiError> handleUploadSize(MaxUploadSizeExceededException ex, HttpServletRequest req) {
-        return build(HttpStatus.PAYLOAD_TOO_LARGE, "La imagen supera el máximo de 5 MB", req);
+        return build(HttpStatus.PAYLOAD_TOO_LARGE, Messages.t("error.image.tooLarge"), req);
     }
 
     @ExceptionHandler(ResponseStatusException.class)
@@ -150,7 +151,7 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(Exception.class)
     public ResponseEntity<ApiError> handleUnexpected(Exception ex, HttpServletRequest req) {
         log.error("Error no controlado en {} {}", req.getMethod(), req.getRequestURI(), ex);
-        return build(HttpStatus.INTERNAL_SERVER_ERROR, "Ocurrió un error inesperado", req);
+        return build(HttpStatus.INTERNAL_SERVER_ERROR, Messages.t("error.unexpected"), req);
     }
 
     private ResponseEntity<ApiError> build(HttpStatus status, String message, HttpServletRequest req) {

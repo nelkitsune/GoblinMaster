@@ -2,6 +2,7 @@ package ar.utn.tup.goblinmaster.rules;
 
 import ar.utn.tup.goblinmaster.rules.dto.RuleCreateRequest;
 import ar.utn.tup.goblinmaster.rules.dto.RuleResponse;
+import ar.utn.tup.goblinmaster.rules.dto.RuleTextDto;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -10,6 +11,7 @@ import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
+import java.util.Map;
 
 @RestController
 @RequestMapping("/api/rules")
@@ -36,6 +38,12 @@ public class RuleController {
     @GetMapping("/{id}")
     public RuleResponse get(@PathVariable Long id, Authentication auth) {
         return service.getRule(id, auth);
+    }
+
+    /** Textos guardados por idioma, para editar la regla (autor, o ADMIN si es oficial). */
+    @GetMapping("/{id}/translations")
+    public Map<String, RuleTextDto> translations(@PathVariable Long id, Authentication auth) {
+        return service.translations(id, auth);
     }
 
     /** Crea una regla casera del usuario. */

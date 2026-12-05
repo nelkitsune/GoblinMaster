@@ -1,28 +1,42 @@
 package ar.utn.tup.goblinmaster.feats.mapper;
 
+import ar.utn.tup.goblinmaster.common.i18n.Localized;
 import ar.utn.tup.goblinmaster.feats.dto.*;
+import ar.utn.tup.goblinmaster.feats.entity.FeatText;
 import ar.utn.tup.goblinmaster.feats.entity.Feats;
 import ar.utn.tup.goblinmaster.feats.entity.PrereqCondition;
 import ar.utn.tup.goblinmaster.feats.entity.PrereqGroup;
 
 import java.util.*;
+import java.util.stream.Stream;
+
+import static ar.utn.tup.goblinmaster.common.i18n.TranslationInput.blankToNull;
 
 public final class FeatsMapper {
 
     private FeatsMapper() {}
 
-    public static FeatsResponse toResponse(Feats feats) {
+    /**
+     * @param featNames nombre, en el idioma pedido, de las dotes que aparecen como
+     *                  prerrequisito (ver {@link #referencedFeatIds})
+     */
+    public static FeatsResponse toResponse(Feats feats, String lang, Map<Long, String> featNames) {
+        Localized<FeatText> t = Localized.of(feats.getTranslations(), lang);
         FeatsResponse response = new FeatsResponse();
         response.setId(feats.getId());
-        response.setName(feats.getName());
-        response.setOriginalName(feats.getOriginalName());
-        response.setDescripcion(feats.getDescripcion());
+        response.setName(t.text(FeatText::getName));
+        response.setAlternateName(t.otherText(FeatText::getName));
+        response.setDescription(t.text(FeatText::getDescription));
+        response.setPrerequisitesText(t.text(FeatText::getPrerequisitesText));
         response.setCode(feats.getCode());
-        response.setSource(feats.getSource());
-        response.setBenefit(feats.getBenefit());
-        response.setSpecial(feats.getSpecial());
+        response.setSource(t.text(FeatText::getSource));
+        response.setBenefit(t.text(FeatText::getBenefit));
+        response.setSpecial(t.text(FeatText::getSpecial));
+        response.setNormal(t.text(FeatText::getNormal));
         response.setTipo(feats.getTipo() == null ? List.of() : List.of(feats.getTipo()));
-        response.setNormal(feats.getNormal());
+        response.setContentLocale(t.locale());
+        response.setAvailableLocales(Localized.available(feats.getTranslations(), FeatText::getName));
+
         if (feats.getOwner() != null) {
             response.setOwnerUserId(feats.getOwner().getId());
             response.setOwnerUsername(feats.getOwner().getUsername());
@@ -37,23 +51,58 @@ public final class FeatsMapper {
                                 g.getConditions() == null ? List.of() : g.getConditions().stream()
                                         .sorted(Comparator.comparing(PrereqCondition::getId,
                                                 Comparator.nullsLast(Comparator.naturalOrder())))
-                                        .map(c -> new PrereqConditionResponse(c.getKind(), c.getTarget(), c.getIntValue(), c.getFeatId()))
+                                        .map(c -> new PrereqConditionResponse(c.getKind(), c.getTarget(),
+                                                c.getIntValue(), c.getFeatId(),
+                                                c.getFeatId() == null ? null : featNames.get(c.getFeatId())))
                                         .toList()))
                         .toList();
         response.setPrereqGroups(groups);
         return response;
     }
 
-    /** Copia los campos simples de la petición a la entidad (alta y edición). */
+    /** Ids de las dotes que estas dotes exigen como prerrequisito. */
+    public static Set<Long> referencedFeatIds(Collection<Feats> feats) {
+        Set<Long> ids = new HashSet<>();
+        for (Feats f : feats) {
+            if (f.getPrereqGroups() == null) continue;
+            f.getPrereqGroups().stream()
+                    .flatMap(g -> g.getConditions() == null ? Stream.empty() : g.getConditions().stream())
+                    .map(PrereqCondition::getFeatId)
+                    .filter(Objects::nonNull)
+                    .forEach(ids::add);
+        }
+        return ids;
+    }
+
+    /** Nombre de una dote en el idioma indicado (con respaldo en el otro). */
+    public static String nameOf(Feats feat, String lang) {
+        return Localized.of(feat.getTranslations(), lang).text(FeatText::getName);
+    }
+
+    /** Traducciones tal como están guardadas, para cargar un formulario de edición. */
+    public static Map<String, FeatTextDto> toTextDtos(Feats feat) {
+        Map<String, FeatTextDto> out = new LinkedHashMap<>();
+        feat.getTranslations().forEach((lang, t) -> out.put(lang, new FeatTextDto(
+                t.getName(), t.getDescription(), t.getPrerequisitesText(), t.getBenefit(),
+                t.getNormal(), t.getSpecial(), t.getSource())));
+        return out;
+    }
+
+    public static FeatText toText(FeatTextDto d) {
+        return FeatText.builder()
+                .name(d.getName().trim())
+                .description(blankToNull(d.getDescription()))
+                .prerequisitesText(blankToNull(d.getPrerequisitesText()))
+                .benefit(blankToNull(d.getBenefit()))
+                .normal(blankToNull(d.getNormal()))
+                .special(blankToNull(d.getSpecial()))
+                .source(blankToNull(d.getSource()))
+                .build();
+    }
+
+    /** Copia los campos que no dependen del idioma (alta y edición). */
     public static void applyFields(Feats feat, FeatsRequest request) {
-        feat.setName(request.getName().trim());
-        feat.setOriginalName(request.getOriginalName().trim());
-        feat.setDescripcion(request.getDescripcion());
         feat.setCode(request.getCode().trim());
-        feat.setSource(request.getSource().trim());
-        feat.setBenefit(request.getBenefit());
-        feat.setSpecial(blankToNull(request.getSpecial()));
-        feat.setNormal(blankToNull(request.getNormal()));
         List<Feats.Tipo> tipos = request.getTipo();
         feat.setTipo(tipos == null || tipos.isEmpty() ? null : tipos.get(0));
     }
@@ -85,9 +134,5 @@ public final class FeatsMapper {
             }
         }
         return new HashSet<>(byIndex.values());
-    }
-
-    private static String blankToNull(String s) {
-        return s == null || s.isBlank() ? null : s.trim();
     }
 }

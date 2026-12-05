@@ -5,6 +5,11 @@ import ar.utn.tup.goblinmaster.campaigns.CampaignAccessService;
 import ar.utn.tup.goblinmaster.common.exception.ConflictException;
 import ar.utn.tup.goblinmaster.common.exception.ForbiddenException;
 import ar.utn.tup.goblinmaster.common.exception.NotFoundException;
+import ar.utn.tup.goblinmaster.common.i18n.AppLocale;
+import ar.utn.tup.goblinmaster.common.i18n.LocalizedSort;
+import ar.utn.tup.goblinmaster.common.i18n.Messages;
+import ar.utn.tup.goblinmaster.common.i18n.TranslationInput;
+import ar.utn.tup.goblinmaster.feats.dto.FeatTextDto;
 import ar.utn.tup.goblinmaster.feats.dto.FeatsRequest;
 import ar.utn.tup.goblinmaster.feats.dto.FeatsResponse;
 import ar.utn.tup.goblinmaster.feats.entity.CampaignFeat;
@@ -19,19 +24,26 @@ import ar.utn.tup.goblinmaster.users.User;
 import ar.utn.tup.goblinmaster.users.UserRepository;
 import ar.utn.tup.goblinmaster.users.UserService;
 import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.domain.Specification;
 import org.springframework.security.core.Authentication;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.util.Collection;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
+import java.util.stream.Collectors;
 
 /**
  * Dotes oficiales (owner null, administradas por ADMIN) y caseras (homebrew).
  * Una dote casera solo es visible para su autor, para ADMIN y para los miembros de las
  * campañas donde está habilitada.
+ * <p>
+ * Los textos se devuelven en el idioma de la petición ({@link AppLocale#current()}), con
+ * respaldo en el otro idioma.
  */
 @Service
 @Transactional
@@ -57,30 +69,35 @@ public class FeatsServiceImpl implements FeatsService {
         User user = userService.requireActive(auth);
         boolean official = Boolean.TRUE.equals(request.getOfficial());
         if (official && !UserService.isAdmin(user)) {
-            throw new ForbiddenException("Solo un administrador puede crear dotes oficiales");
+            throw new ForbiddenException(Messages.t("error.feat.officialAdminOnly"));
         }
         Feats feat = new Feats();
         FeatsMapper.applyFields(feat, request);
+        applyTranslations(feat, request);
         feat.setOwner(official ? null : user);
         feat.setPrereqGroups(FeatsMapper.buildPrereqGroups(feat, request.getPrereqGroups()));
-        return FeatsMapper.toResponse(featsRepository.save(feat));
+        return toResponse(featsRepository.save(feat));
     }
 
     @Override
     @Transactional(readOnly = true)
     public FeatsResponse getFeatById(Long id, Authentication auth) {
-        Feats feat = featsRepository.findByIdConPrereqs(id)
-                .orElseThrow(() -> new NotFoundException("Dote no encontrada"));
-        if (feat.getOwner() != null && !canView(feat, auth)) {
-            throw new NotFoundException("Dote no encontrada");
-        }
-        return FeatsMapper.toResponse(feat);
+        Feats feat = featsRepository.findByIdConPrereqs(id).orElseThrow(FeatsServiceImpl::notFound);
+        if (feat.getOwner() != null && !canView(feat, auth)) throw notFound();
+        return toResponse(feat);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public Map<String, FeatTextDto> translations(Long id, Authentication auth) {
+        return FeatsMapper.toTextDtos(requireEditable(id, auth));
     }
 
     @Override
     public FeatsResponse updateFeat(Long id, FeatsRequest request, Authentication auth) {
         Feats feat = requireEditable(id, auth);
         FeatsMapper.applyFields(feat, request);
+        applyTranslations(feat, request);
         if (request.getPrereqGroups() != null) {
             // orphanRemoval exige conservar la misma colección: se vacía y se vuelve a llenar.
             Set<PrereqGroup> nuevos = FeatsMapper.buildPrereqGroups(feat, request.getPrereqGroups());
@@ -88,29 +105,31 @@ public class FeatsServiceImpl implements FeatsService {
             featsRepository.flush();
             feat.getPrereqGroups().addAll(nuevos);
         }
-        return FeatsMapper.toResponse(featsRepository.save(feat));
+        return toResponse(featsRepository.save(feat));
     }
 
     @Override
     public void deleteFeat(Long id, Authentication auth) {
         Feats feat = requireEditable(id, auth);
         if (featsRepository.isPrerequisiteOfAnother(feat.getId())) {
-            throw new ConflictException("No se puede eliminar: otra dote la tiene como prerrequisito");
+            throw new ConflictException(Messages.t("error.feat.isPrerequisite"));
         }
         featsRepository.delete(feat);
     }
 
+    /** El orden siempre es por nombre en el idioma de la petición; se ignora el sort recibido. */
     @Override
     @Transactional(readOnly = true)
     public Page<FeatsResponse> getFeats(Pageable pageable, List<Tipo> tipos, String q) {
-        Specification<Feats> spec = FeatSpecifications.ownerIsNull();
-        if (tipos != null && !tipos.isEmpty()) {
-            spec = spec.and(FeatSpecifications.hasTipoIn(tipos));
-        }
-        if (q != null && !q.isBlank()) {
-            spec = spec.and(FeatSpecifications.nameContains(q));
-        }
-        return featsRepository.findAll(spec, pageable).map(FeatsMapper::toResponse);
+        String lang = AppLocale.current();
+        Specification<Feats> spec = FeatSpecifications.ownerIsNull()
+                .and(FeatSpecifications.hasTipoIn(tipos))
+                .and(FeatSpecifications.nameContains(q))
+                .and(FeatSpecifications.orderByLocalizedName(lang));
+        Pageable unsorted = PageRequest.of(pageable.getPageNumber(), pageable.getPageSize());
+        Page<Feats> page = featsRepository.findAll(spec, unsorted);
+        Map<Long, String> names = prerequisiteNames(page.getContent(), lang);
+        return page.map(f -> FeatsMapper.toResponse(f, lang, names));
     }
 
     // ---------- Homebrew ----------
@@ -119,19 +138,17 @@ public class FeatsServiceImpl implements FeatsService {
     @Transactional(readOnly = true)
     public List<FeatsResponse> mine(Authentication auth) {
         User user = userService.requireActive(auth);
-        return featsRepository.findByOwnerEmailConPrereqs(user.getEmail()).stream()
-                .map(FeatsMapper::toResponse)
-                .toList();
+        return toSortedResponses(featsRepository.findByOwnerEmailConPrereqs(user.getEmail()));
     }
 
     @Override
     public void enableInCampaign(Long featId, Long campaignId, Authentication auth) {
         access.ensureOwner(campaignId, auth);
         Campaign campaign = access.requireCampaign(campaignId);
-        Feats f = featsRepository.findById(featId).orElseThrow(() -> new NotFoundException("Dote no encontrada"));
-        if (f.getOwner() == null) throw new IllegalArgumentException("Solo se pueden habilitar dotes caseras");
+        Feats f = featsRepository.findById(featId).orElseThrow(FeatsServiceImpl::notFound);
+        if (f.getOwner() == null) throw new IllegalArgumentException(Messages.t("error.feat.enableOfficial"));
         if (!f.getOwner().getEmail().equals(auth.getName())) {
-            throw new ForbiddenException("Solo podés habilitar tus propias dotes caseras");
+            throw new ForbiddenException(Messages.t("error.feat.enableNotOwner"));
         }
         if (!campaignFeatRepository.existsByCampaignIdAndFeatId(campaignId, featId)) {
             campaignFeatRepository.save(CampaignFeat.builder().campaign(campaign).feat(f).build());
@@ -142,9 +159,9 @@ public class FeatsServiceImpl implements FeatsService {
     @Transactional(readOnly = true)
     public List<FeatsResponse> listCampaignHomebrew(Long campaignId, Authentication auth) {
         access.ensureMember(campaignId, auth);
-        return campaignFeatRepository.findAllByCampaignId(campaignId).stream()
-                .map(cf -> FeatsMapper.toResponse(cf.getFeat()))
-                .toList();
+        return toSortedResponses(campaignFeatRepository.findAllByCampaignId(campaignId).stream()
+                .map(CampaignFeat::getFeat)
+                .toList());
     }
 
     @Override
@@ -155,14 +172,47 @@ public class FeatsServiceImpl implements FeatsService {
 
     // ---------- helpers ----------
 
+    private static NotFoundException notFound() {
+        return new NotFoundException(Messages.t("error.feat.notFound"));
+    }
+
+    private void applyTranslations(Feats feat, FeatsRequest request) {
+        Map<String, FeatTextDto> texts = TranslationInput.clean(request.getTranslations(), FeatTextDto::getName,
+                d -> TranslationInput.allBlank(d.getName(), d.getDescription(), d.getPrerequisitesText(),
+                        d.getBenefit(), d.getNormal(), d.getSpecial(), d.getSource()));
+        feat.getTranslations().keySet().retainAll(texts.keySet());
+        texts.forEach((lang, dto) -> feat.getTranslations().put(lang, FeatsMapper.toText(dto)));
+    }
+
+    private FeatsResponse toResponse(Feats feat) {
+        String lang = AppLocale.current();
+        return FeatsMapper.toResponse(feat, lang, prerequisiteNames(List.of(feat), lang));
+    }
+
+    private List<FeatsResponse> toSortedResponses(List<Feats> feats) {
+        String lang = AppLocale.current();
+        Map<Long, String> names = prerequisiteNames(feats, lang);
+        return feats.stream()
+                .map(f -> FeatsMapper.toResponse(f, lang, names))
+                .sorted(LocalizedSort.byName(lang, FeatsResponse::getName))
+                .toList();
+    }
+
+    /** Nombre, en el idioma pedido, de las dotes que estas dotes exigen como prerrequisito. */
+    private Map<Long, String> prerequisiteNames(Collection<Feats> feats, String lang) {
+        Set<Long> ids = FeatsMapper.referencedFeatIds(feats);
+        if (ids.isEmpty()) return Map.of();
+        return featsRepository.findAllById(ids).stream()
+                .collect(Collectors.toMap(Feats::getId, f -> FeatsMapper.nameOf(f, lang), (a, b) -> a));
+    }
+
     /** Dotes caseras: su autor o ADMIN. Dotes oficiales: ADMIN. */
     private Feats requireEditable(Long id, Authentication auth) {
         User user = userService.requireActive(auth);
-        Feats feat = featsRepository.findByIdConPrereqs(id)
-                .orElseThrow(() -> new NotFoundException("Dote no encontrada"));
+        Feats feat = featsRepository.findByIdConPrereqs(id).orElseThrow(FeatsServiceImpl::notFound);
         boolean admin = UserService.isAdmin(user);
         boolean allowed = feat.getOwner() == null ? admin : (admin || feat.getOwner().getId().equals(user.getId()));
-        if (!allowed) throw new ForbiddenException("No podés modificar esta dote");
+        if (!allowed) throw new ForbiddenException(Messages.t("error.feat.forbidden"));
         return feat;
     }
 

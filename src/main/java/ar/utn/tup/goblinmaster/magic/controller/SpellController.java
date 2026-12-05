@@ -3,6 +3,7 @@ package ar.utn.tup.goblinmaster.magic.controller;
 import ar.utn.tup.goblinmaster.magic.dto.SpellListItem;
 import ar.utn.tup.goblinmaster.magic.dto.SpellRequest;
 import ar.utn.tup.goblinmaster.magic.dto.SpellResponse;
+import ar.utn.tup.goblinmaster.magic.dto.SpellTextDto;
 import ar.utn.tup.goblinmaster.magic.service.SpellService;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
@@ -11,6 +12,7 @@ import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
+import java.util.Map;
 
 @RestController
 @RequestMapping("/api/magic/spells")
@@ -33,6 +35,12 @@ public class SpellController {
     @GetMapping("/{id}")
     public SpellResponse get(@PathVariable Long id, Authentication auth) {
         return service.get(id, auth);
+    }
+
+    /** Textos guardados por idioma, para editar el conjuro (dueño o ADMIN). */
+    @GetMapping("/{id}/translations")
+    public Map<String, SpellTextDto> translations(@PathVariable Long id, Authentication auth) {
+        return service.translations(id, auth);
     }
 
     @GetMapping("/by-class/{spellClassId}")

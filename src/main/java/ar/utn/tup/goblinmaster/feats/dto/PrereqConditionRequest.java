@@ -9,7 +9,7 @@ import lombok.Setter;
 @Getter
 @Setter
 public class PrereqConditionRequest {
-    @NotNull(message = "Indicá el tipo de prerrequisito")
+    @NotNull(message = "{validation.prereq.kind.required}")
     private PrereqKind kind;
     /** Dote requerida cuando kind = FEAT. */
     private Long featId;

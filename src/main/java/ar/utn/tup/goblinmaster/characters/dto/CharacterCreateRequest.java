@@ -12,14 +12,14 @@ import jakarta.validation.constraints.Size;
  */
 public record CharacterCreateRequest(
         Long userId,
-        @NotBlank(message = "Ingresá un nombre") @Size(max = 120, message = "El nombre admite hasta 120 caracteres")
+        @NotBlank(message = "{validation.name.required}") @Size(max = 120, message = "{validation.character.name.size}")
         String name,
-        @NotNull(message = "Indicá los puntos de golpe")
-        @Min(value = 0, message = "Los puntos de golpe no pueden ser negativos")
-        @Max(value = 100000, message = "Valor de puntos de golpe demasiado alto")
+        @NotNull(message = "{validation.character.hp.required}")
+        @Min(value = 0, message = "{validation.character.hp.min}")
+        @Max(value = 100000, message = "{validation.character.hp.max}")
         Integer maxHp,
-        @NotNull(message = "Indicá la iniciativa base")
-        @Min(value = -100, message = "Iniciativa fuera de rango") @Max(value = 100, message = "Iniciativa fuera de rango")
+        @NotNull(message = "{validation.character.initiative.required}")
+        @Min(value = -100, message = "{validation.character.initiative.range}") @Max(value = 100, message = "{validation.character.initiative.range}")
         Integer baseInitiative,
         Boolean isNpc
 ) {}

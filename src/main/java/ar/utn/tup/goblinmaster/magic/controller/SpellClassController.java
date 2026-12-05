@@ -1,12 +1,14 @@
 package ar.utn.tup.goblinmaster.magic.controller;
 
 import ar.utn.tup.goblinmaster.common.exception.ConflictException;
+import ar.utn.tup.goblinmaster.common.i18n.AppLocale;
+import ar.utn.tup.goblinmaster.common.i18n.LocalizedSort;
+import ar.utn.tup.goblinmaster.common.i18n.Messages;
 import ar.utn.tup.goblinmaster.magic.dto.SpellClassRequest;
 import ar.utn.tup.goblinmaster.magic.dto.SpellClassResponse;
 import ar.utn.tup.goblinmaster.magic.entity.SpellClass;
 import ar.utn.tup.goblinmaster.magic.repository.SpellClassRepository;
 import jakarta.validation.Valid;
-import org.springframework.data.domain.Sort;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
@@ -27,9 +29,12 @@ public class SpellClassController {
     }
 
     @GetMapping
+    @Transactional(readOnly = true)
     public List<SpellClassResponse> getAll() {
-        return repo.findAll(Sort.by("name")).stream()
-                .map(c -> new SpellClassResponse(c.getId(), c.getCode(), c.getName()))
+        String lang = AppLocale.current();
+        return repo.findAll().stream()
+                .sorted(LocalizedSort.byName(lang, (SpellClass c) -> c.name(lang)))
+                .map(c -> new SpellClassResponse(c.getId(), c.getCode(), c.name(lang)))
                 .toList();
     }
 
@@ -39,13 +44,15 @@ public class SpellClassController {
     public ResponseEntity<SpellClassResponse> create(@Valid @RequestBody SpellClassRequest req) {
         String code = req.code().trim();
         if (repo.findByCode(code).isPresent()) {
-            throw new ConflictException("Ya existe una clase con ese código");
+            throw new ConflictException(Messages.t("error.spellClass.duplicate"));
         }
         SpellClass sc = new SpellClass();
         sc.setCode(code);
-        sc.setName(req.name().trim());
+        sc.setNameEs(req.nameEs().trim());
+        sc.setNameEn(req.nameEn() == null || req.nameEn().isBlank() ? sc.getNameEs() : req.nameEn().trim());
         SpellClass saved = repo.save(sc);
+        String lang = AppLocale.current();
         return ResponseEntity.status(HttpStatus.CREATED)
-                .body(new SpellClassResponse(saved.getId(), saved.getCode(), saved.getName()));
+                .body(new SpellClassResponse(saved.getId(), saved.getCode(), saved.name(lang)));
     }
 }

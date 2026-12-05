@@ -4,43 +4,34 @@ import ar.utn.tup.goblinmaster.users.User;
 import jakarta.persistence.*;
 import lombok.Getter;
 import lombok.Setter;
+import org.hibernate.annotations.BatchSize;
 
-import java.util.Set;
+import java.util.HashMap;
 import java.util.HashSet;
+import java.util.Map;
+import java.util.Set;
 
+/**
+ * Dote. Los datos que no dependen del idioma están acá; los textos, en {@link #translations}
+ * (una entrada por idioma: "es", "en").
+ */
 @Entity
 @Table(name = "feats")
 @Getter @Setter
 public class Feats {
+
     @Id @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
-    @Column(nullable = false)
-    private String name;
-
-    @Column(name = "original_name", nullable = false)
-    private String originalName;
-
-    @Column(name="descripcion", columnDefinition = "TEXT")
-    private String descripcion;
+    /** Identificador en la fuente de importación (el _id de Foundry VTT). Null si se cargó a mano. */
+    @Column(name = "external_id", length = 64, unique = true)
+    private String externalId;
 
     @Column(name = "code", nullable = false)
     private String code;
 
-    @Column(name = "source", nullable = false)
-    private String source;
-
-    @Column(name = "Benefit", nullable = false, columnDefinition = "TEXT")
-    private String benefit;
-
-    @Column(name = "Special")
-    private String special;
-
     @Enumerated(EnumType.STRING)
     private Tipo tipo;
-
-    @Column(name = "normal", columnDefinition = "TEXT")
-    private String normal;
 
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "owner_user_id")
@@ -49,7 +40,15 @@ public class Feats {
     @OneToMany(mappedBy = "feat", cascade = CascadeType.ALL, orphanRemoval = true)
     private Set<PrereqGroup> prereqGroups = new HashSet<>();
 
+    @ElementCollection(fetch = FetchType.LAZY)
+    @CollectionTable(name = "feat_translations", joinColumns = @JoinColumn(name = "feat_id"))
+    @MapKeyColumn(name = "locale", columnDefinition = "CHAR(2)")
+    @BatchSize(size = 200)
+    private Map<String, FeatText> translations = new HashMap<>();
+
+    /** Tipos de dote. Los nombres son códigos; el frontend muestra la etiqueta según el idioma. */
     public enum Tipo {
+        GENERAL,
         ARTISTICAS,
         COOPERATIVAS,
         AGALLAS,
@@ -59,9 +58,5 @@ public class Feats {
         CRITICO,
         METAMAGICAS,
         RACIAL
-    }
-
-    public void setPrereqGroups(Set<PrereqGroup> prereqGroups) {
-        this.prereqGroups = prereqGroups;
     }
 }

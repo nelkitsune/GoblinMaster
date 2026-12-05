@@ -1,5 +1,6 @@
 package ar.utn.tup.goblinmaster.campaigns;
 
+import ar.utn.tup.goblinmaster.common.i18n.Messages;
 import ar.utn.tup.goblinmaster.campaigns.CampaignMember.CampaignRole;
 import ar.utn.tup.goblinmaster.common.exception.ForbiddenException;
 import ar.utn.tup.goblinmaster.common.exception.NotFoundException;
@@ -28,7 +29,7 @@ public class CampaignAccessService {
 
     public Campaign requireCampaign(Long campaignId) {
         return campaigns.findById(campaignId)
-                .orElseThrow(() -> new NotFoundException("Campaña no encontrada"));
+                .orElseThrow(() -> new NotFoundException(Messages.t("error.campaign.notFound")));
     }
 
     public boolean isMember(Long campaignId, String email) {
@@ -43,7 +44,7 @@ public class CampaignAccessService {
     public void ensureMember(Long campaignId, Authentication auth) {
         requireCampaign(campaignId);
         if (!isMember(campaignId, nameOf(auth))) {
-            throw new ForbiddenException("No participás en esta campaña");
+            throw new ForbiddenException(Messages.t("error.campaign.notMember"));
         }
     }
 
@@ -51,7 +52,7 @@ public class CampaignAccessService {
     public void ensureOwner(Long campaignId, Authentication auth) {
         requireCampaign(campaignId);
         if (!isOwner(campaignId, nameOf(auth))) {
-            throw new ForbiddenException("Solo el dueño de la campaña puede realizar esta acción");
+            throw new ForbiddenException(Messages.t("error.campaign.ownerOnly"));
         }
     }
 

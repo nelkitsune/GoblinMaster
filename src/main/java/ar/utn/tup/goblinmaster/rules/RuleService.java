@@ -4,8 +4,14 @@ import ar.utn.tup.goblinmaster.campaigns.Campaign;
 import ar.utn.tup.goblinmaster.campaigns.CampaignAccessService;
 import ar.utn.tup.goblinmaster.common.exception.ForbiddenException;
 import ar.utn.tup.goblinmaster.common.exception.NotFoundException;
+import ar.utn.tup.goblinmaster.common.i18n.AppLocale;
+import ar.utn.tup.goblinmaster.common.i18n.Localized;
+import ar.utn.tup.goblinmaster.common.i18n.LocalizedSort;
+import ar.utn.tup.goblinmaster.common.i18n.Messages;
+import ar.utn.tup.goblinmaster.common.i18n.TranslationInput;
 import ar.utn.tup.goblinmaster.rules.dto.RuleCreateRequest;
 import ar.utn.tup.goblinmaster.rules.dto.RuleResponse;
+import ar.utn.tup.goblinmaster.rules.dto.RuleTextDto;
 import ar.utn.tup.goblinmaster.rules.entity.CampaignRule;
 import ar.utn.tup.goblinmaster.rules.repository.CampaignRuleRepository;
 import ar.utn.tup.goblinmaster.users.User;
@@ -15,12 +21,19 @@ import org.springframework.security.core.Authentication;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
+
+import static ar.utn.tup.goblinmaster.common.i18n.TranslationInput.blankToNull;
 
 /**
  * Reglas oficiales (owner null, administradas por ADMIN) y caseras (homebrew, del usuario).
  * Una regla casera solo es visible para su autor, para ADMIN y para los miembros de las
  * campañas donde está habilitada.
+ * <p>
+ * Los textos se devuelven en el idioma de la petición ({@link AppLocale#current()}), con
+ * respaldo en el otro idioma.
  */
 @Service
 @Transactional
@@ -51,7 +64,7 @@ public class RuleService {
     public RuleResponse createOfficialRule(RuleCreateRequest req, Authentication auth) {
         User user = userService.requireActive(auth);
         if (!UserService.isAdmin(user)) {
-            throw new ForbiddenException("Solo un administrador puede crear reglas oficiales");
+            throw new ForbiddenException(Messages.t("error.rule.officialAdminOnly"));
         }
         Rule r = Rule.builder().owner(null).build();
         apply(r, req);
@@ -61,21 +74,29 @@ public class RuleService {
     @Transactional(readOnly = true)
     public List<RuleResponse> listMyRules(Authentication auth) {
         User user = userService.requireActive(auth);
-        return rules.findByOwnerEmailOrderByNameAsc(user.getEmail()).stream().map(this::toResponse).toList();
+        return rules.findByOwnerEmail(user.getEmail(), AppLocale.current()).stream().map(this::toResponse).toList();
     }
 
     @Transactional(readOnly = true)
     public List<RuleResponse> listOfficialRules() {
-        return rules.findByOwnerIsNullOrderByNameAsc().stream().map(this::toResponse).toList();
+        return rules.findOfficial(AppLocale.current()).stream().map(this::toResponse).toList();
     }
 
     @Transactional(readOnly = true)
     public RuleResponse getRule(Long id, Authentication auth) {
-        Rule r = rules.findById(id).orElseThrow(() -> new NotFoundException("Regla no encontrada"));
-        if (r.getOwner() != null && !canView(r, auth)) {
-            throw new NotFoundException("Regla no encontrada");
-        }
+        Rule r = rules.findById(id).orElseThrow(RuleService::notFound);
+        if (r.getOwner() != null && !canView(r, auth)) throw notFound();
         return toResponse(r);
+    }
+
+    /** Traducciones guardadas, por idioma, para el formulario de edición. */
+    @Transactional(readOnly = true)
+    public Map<String, RuleTextDto> translations(Long id, Authentication auth) {
+        Rule r = requireEditable(id, auth);
+        Map<String, RuleTextDto> out = new LinkedHashMap<>();
+        r.getTranslations().forEach((lang, t) ->
+                out.put(lang, new RuleTextDto(t.getName(), t.getDescription(), t.getBooks(), t.getPages())));
+        return out;
     }
 
     public RuleResponse updateRule(Long id, RuleCreateRequest req, Authentication auth) {
@@ -94,10 +115,10 @@ public class RuleService {
     public void enableInCampaign(Long ruleId, Long campaignId, Authentication auth) {
         access.ensureOwner(campaignId, auth);
         Campaign campaign = access.requireCampaign(campaignId);
-        Rule r = rules.findById(ruleId).orElseThrow(() -> new NotFoundException("Regla no encontrada"));
-        if (r.getOwner() == null) throw new IllegalArgumentException("Solo se pueden habilitar reglas caseras");
+        Rule r = rules.findById(ruleId).orElseThrow(RuleService::notFound);
+        if (r.getOwner() == null) throw new IllegalArgumentException(Messages.t("error.rule.enableOfficial"));
         if (!r.getOwner().getEmail().equals(auth.getName())) {
-            throw new ForbiddenException("Solo podés habilitar tus propias reglas caseras");
+            throw new ForbiddenException(Messages.t("error.rule.enableNotOwner"));
         }
         if (!campaignRules.existsByCampaignIdAndRuleId(campaignId, ruleId)) {
             campaignRules.save(CampaignRule.builder().campaign(campaign).rule(r).build());
@@ -107,8 +128,10 @@ public class RuleService {
     @Transactional(readOnly = true)
     public List<RuleResponse> listCampaignHomebrew(Long campaignId, Authentication auth) {
         access.ensureMember(campaignId, auth);
+        String lang = AppLocale.current();
         return campaignRules.findAllByCampaignId(campaignId).stream()
                 .map(cr -> toResponse(cr.getRule()))
+                .sorted(LocalizedSort.byName(lang, RuleResponse::name))
                 .toList();
     }
 
@@ -119,14 +142,18 @@ public class RuleService {
 
     // ---------- helpers ----------
 
+    private static NotFoundException notFound() {
+        return new NotFoundException(Messages.t("error.rule.notFound"));
+    }
+
     /** Reglas caseras: su autor. Reglas oficiales: ADMIN. */
     private Rule requireEditable(Long id, Authentication auth) {
         User user = userService.requireActive(auth);
-        Rule r = rules.findById(id).orElseThrow(() -> new NotFoundException("Regla no encontrada"));
+        Rule r = rules.findById(id).orElseThrow(RuleService::notFound);
         boolean allowed = r.getOwner() == null
                 ? UserService.isAdmin(user)
                 : r.getOwner().getId().equals(user.getId());
-        if (!allowed) throw new ForbiddenException("No podés modificar esta regla");
+        if (!allowed) throw new ForbiddenException(Messages.t("error.rule.forbidden"));
         return r;
     }
 
@@ -138,22 +165,37 @@ public class RuleService {
     }
 
     private static void apply(Rule r, RuleCreateRequest req) {
-        r.setName(req.name().trim());
-        r.setOriginalName(blankToNull(req.originalName()));
-        r.setDescription(req.description());
-        r.setPages(blankToNull(req.pages()));
-        r.setBooks(blankToNull(req.books()));
-    }
-
-    private static String blankToNull(String s) {
-        return s == null || s.isBlank() ? null : s.trim();
+        Map<String, RuleTextDto> texts = TranslationInput.clean(req.translations(), RuleTextDto::name,
+                d -> TranslationInput.allBlank(d.name(), d.description(), d.books(), d.pages()));
+        for (Map.Entry<String, RuleTextDto> e : texts.entrySet()) {
+            String description = e.getValue().description();
+            if (description == null || description.isBlank()) {
+                throw new IllegalArgumentException(Messages.t("error.rule.descriptionRequired", e.getKey()));
+            }
+        }
+        r.getTranslations().keySet().retainAll(texts.keySet());
+        texts.forEach((lang, d) -> r.getTranslations().put(lang, RuleText.builder()
+                .name(d.name().trim())
+                .description(d.description())
+                .books(blankToNull(d.books()))
+                .pages(blankToNull(d.pages()))
+                .build()));
     }
 
     private RuleResponse toResponse(Rule r) {
+        String lang = AppLocale.current();
+        Localized<RuleText> t = Localized.of(r.getTranslations(), lang);
         return new RuleResponse(
-                r.getId(), r.getName(), r.getOriginalName(), r.getDescription(), r.getPages(), r.getBooks(),
+                r.getId(),
+                t.text(RuleText::getName),
+                t.otherText(RuleText::getName),
+                t.text(RuleText::getDescription),
+                t.text(RuleText::getPages),
+                t.text(RuleText::getBooks),
                 r.getOwner() != null,
-                r.getOwner() != null ? r.getOwner().getId() : null
+                r.getOwner() != null ? r.getOwner().getId() : null,
+                t.locale(),
+                Localized.available(r.getTranslations(), RuleText::getName)
         );
     }
 }
