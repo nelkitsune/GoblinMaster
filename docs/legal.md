@@ -26,7 +26,7 @@ Cada documento lleva su fecha y versión, la normativa usada, los datos pendient
 | L3 | **Sección 15 de la OGL incompleta.** Hay que agregar el aviso de copyright de cada uno de los 124 libros fuente (ver la sección 6) | Usuario | `propiedad-intelectual.md` y `seed/ATTRIBUTION.md` |
 | L4 | Inscribir al responsable y la base de usuarios en el Registro Nacional de Bases de Datos Personales (AAIP) | Usuario | `privacidad.md` |
 | L5 | Elegir proveedor de alojamiento y revisar las transferencias internacionales (Cloudinary y alojamiento, probablemente en Estados Unidos) | Usuario + abogado | `privacidad.md` |
-| L6 | **Si el sitio pasa a cobrar** (suscripción, contenido pago): la Community Use Policy de Paizo deja de aplicarse y hace falta una licencia comercial de Paizo, además del botón de arrepentimiento y el botón de baja (Disposición 954/2025). Donaciones, publicidad web y patrocinios identificados **no** son bloqueantes | Usuario | `propiedad-intelectual.md`, `terminos.md` |
+| L6 | **Si el sitio pasa a cobrar** (suscripción, contenido pago): la Community Use Policy de Paizo deja de aplicarse y hace falta una licencia comercial de Paizo, además del botón de arrepentimiento y el botón de baja (Disposición 954/2025). Donaciones, publicidad web y patrocinios identificados **no** son bloqueantes, con las condiciones de la sección 11 | Usuario | `propiedad-intelectual.md`, `terminos.md` |
 
 ## 2. Protección de datos personales (Argentina)
 
@@ -267,3 +267,99 @@ Libros fuente del contenido importado, con la cantidad de entradas de cada uno (
 | Recomendado | Borrar las campañas que quedan archivadas sin participantes al dar de baja una cuenta (nombre, descripción y portada en Cloudinary) |
 | Recomendado | Traducir los documentos al inglés después de la revisión legal |
 | Recomendado | Generar un archivo de avisos de terceros (`THIRD-PARTY-NOTICES`) al compilar la imagen de Docker (Fase 8) |
+
+## 11. Publicidad, créditos por libro y otros sistemas (2026-12-10)
+
+Ampliación de las secciones 5 y 6 ante la decisión de monetizar con anuncios. **No es asesoramiento legal.** Fuentes leídas: el PDF de la [Community Use Policy](https://downloads.paizo.com/CommunityUsePolicy.pdf) (22/08/2024), el PDF de la [licencia ORC](https://downloads.paizo.com/ORC_LicenseFINAL.pdf), la [página de licencias de Archives of Nethys](https://2e.aonprd.com/Licenses.aspx) y la [página del SRD en D&D Beyond](https://www.dndbeyond.com/srd).
+
+### 11.1 Anuncios con contenido de Pathfinder
+
+Hay dos permisos distintos en juego, y los anuncios afectan solo a uno:
+
+| Permiso | Qué cubre | ¿Admite anuncios? |
+|---|---|---|
+| OGL 1.0a | El texto de reglas (conjuros, dotes, reglas) | Sí. La OGL no distingue uso comercial |
+| Community Use Policy | Lo que no es contenido abierto: la marca "Pathfinder" y los nombres de ambientación (deidades, lugares, personajes) | Sí, con condiciones |
+
+La CUP dice textualmente que el proyecto tiene que ser gratis y sin trabas (punto 1.a), pero permite "generate advertising revenue via YouTube, Twitch, and web ads" (1.b) y patrocinios pagos identificados (1.c).
+
+**Riesgos y condiciones con anuncios:**
+
+- **"Operar como negocio" (punto 6).** Si Paizo considera que operás como un negocio con su material, se revocan los permisos. El texto no pone un tope a lo que se gana. Un empleado de Paizo respondió en el foro que el ingreso por anuncios o donaciones debería cubrir el costo de mantener el proyecto, y que ganar más convierte al proyecto en comercial ([hilo](https://paizo.com/threads/rzs2utwd)). Es una respuesta del foro, no el texto de la política, pero muestra el criterio de Paizo.
+- **Sin muros.** No se puede exigir registro, email ni encuestas para ver el contenido de Paizo. El compendio ya es público; las campañas (que piden cuenta) son una función propia y no reproducen material de Paizo. **No hay que poner contenido de Paizo detrás de un plan pago ni de "ver un anuncio para desbloquear".**
+- **Anuncios no aptos para menores.** La política prohíbe usar el material para contenido adulto u ofensivo (punto 4). Hay que bloquear esas categorías en la red de anuncios.
+- **No parecer oficial.** Ningún anuncio ni patrocinio puede sugerir que Paizo avala el sitio.
+- **Paizo puede retirar el permiso** en cualquier momento y sin motivo, y el titular del sitio indemniza a Paizo si hay un reclamo por el proyecto.
+
+**Lo que hay que mostrar** (ya está en el pie y en `propiedad-intelectual.md`):
+
+1. El aviso de la CUP, textual, en inglés.
+2. Los avisos de copyright y marca de Paizo del material usado (punto 2), y los créditos de autores cuando el material los tenga. En la práctica se cumple con la sección 15 de la OGL completa (11.2).
+3. Un contacto visible y actualizado (bloqueante L1).
+
+**Lo que suman los anuncios fuera de Paizo:**
+
+- Cambian la decisión de la sección 4: las cookies de publicidad necesitan aviso y consentimiento, y hay que actualizar `cookies.md` y `privacidad.md` (red de anuncios como tercero, transferencias internacionales).
+- Google AdSense exige una plataforma de consentimiento certificada para visitantes de la UE, Reino Unido y Suiza.
+- La CSP (`src/lib/csp.ts`) tiene que habilitar los dominios de la red de anuncios.
+
+### 11.2 ¿Hay que nombrar cada libro?
+
+**Sí.** La sección 6 de la OGL 1.0a obliga a copiar el texto exacto del aviso de copyright (la sección 15) de cada obra de la que se copia contenido abierto. Para Pathfinder 1e eso significa:
+
+- Una entrada por cada uno de los 124 libros de la sección 6. Formato habitual: título, año, titular y autores; por ejemplo, el del *Core Rulebook* (2009, Paizo Publishing, LLC; autor principal Jason Bulmahn).
+- **Además, las entradas que cada libro arrastra en su propia sección 15**: el SRD de Wizards of the Coast, *Tome of Horrors* (Necromancer Games), material de Green Ronin y otros. Archives of Nethys lista unas 200 entradas por eso.
+- La sección 15 de Foundry y del módulo `pf1e-es` (traductor incluido).
+
+Fuente práctica: las secciones 15 completas están en el final de cada libro y en sitios que ya las recopilaron (Archives of Nethys para 1e, d20pfsrd). El importador ya conoce el libro de cada entrada (`source`), así que la lista se puede generar automáticamente y ajustarse si cambia el contenido importado. Queda pendiente identificar `PZO9000-18E`.
+
+### 11.3 Pathfinder 2.ª edición
+
+| Contenido | Licencia | Qué exige |
+|---|---|---|
+| Libros previos al Remaster (2019–2023: Core Rulebook, Advanced Player's Guide…) | OGL 1.0a | Lo mismo que 1e: OGL completa y sección 15 por libro |
+| Remaster (desde noviembre de 2023: Player Core, GM Core, Monster Core…) | **ORC** | Ver abajo |
+| Nombres de Golarion, marca "Pathfinder" | CUP (o licencia comercial) | Igual que en 1e |
+
+**La licencia ORC** es abierta, perpetua e irrevocable y **admite uso comercial** (los anuncios no son problema para el texto de reglas). Exige (sección III):
+
+1. **Aviso ORC:** el texto de la licencia que indica dónde está registrada (Biblioteca del Congreso de EE. UU., TX 9-307-067) y que no hay garantías.
+2. **Atribución:** cada licenciante o creador del material usado, **incluidos los de arriba en la cadena**. Es decir, también una entrada por libro, con el formato título, aviso de copyright y autores.
+3. **Material reservado:** declarar el material reservado propio, si lo hay.
+4. **Material liberado:** declarar lo propio que se ofrece como ORC, si lo hay.
+
+**Lo que la ORC no cubre** es el "Reserved Material": nombres propios, personajes, deidades, lugares, organizaciones, historias, arte y marcas. Para eso sigue haciendo falta la CUP, con las mismas condiciones de 11.1.
+
+**Atención:** el contenido adaptado (por ejemplo, la traducción al español del texto ORC) queda también bajo la ORC. Hay que ofrecerlo con la misma licencia, sin condiciones extra.
+
+### 11.4 D&D 5.ª edición
+
+| SRD | Reglas | Licencia |
+|---|---|---|
+| SRD 5.1 | 2014 | OGL 1.0a **o** CC-BY-4.0, a elección |
+| SRD 5.2 / 5.2.1 | 2024 | CC-BY-4.0 |
+
+**CC-BY-4.0 admite uso comercial sin condiciones**, más allá de la atribución. Los anuncios y hasta el cobro están permitidos para el texto del SRD.
+
+**Requisitos de CC-BY-4.0:**
+
+- **Atribución:** la frase exacta del preámbulo de cada SRD. Nombra el SRD, a Wizards of the Coast LLC y el enlace al SRD, y agrega el enlace a la licencia CC-BY-4.0. Hay que copiarla del PDF de la versión usada: la de 5.1 y la de 5.2.1 no son iguales.
+- **Cambios:** con CC-BY hay que indicar si el material se modificó; una traducción es una modificación.
+- **Créditos:** Wizards pide no darle otros créditos además de esa frase.
+
+**Lo que NO se puede usar:** solo el SRD es abierto.
+
+- Quedan afuera los demás libros (*Xanathar's*, *Tasha's*, etc.), los ambientes (Forgotten Realms y otros) y los monstruos y personajes que no están en el SRD (por ejemplo el Beholder, Strahd, Tiamat), además de las clases y especies fuera del SRD (Artificer, Aasimar).
+- Tampoco se puede usar la marca "Dungeons & Dragons" ni el logo. Sí se puede decir "compatible con la quinta edición" o "compatible con 5E".
+- La Fan Content Policy de Wizards no autoriza reproducir el contenido de los libros.
+
+### 11.5 Resumen para decidir
+
+| Sistema | Texto de reglas | ¿Anuncios? | Créditos |
+|---|---|---|---|
+| Pathfinder 1e | OGL | Sí | OGL + sección 15 por libro (~200 entradas) + aviso CUP |
+| Pathfinder 2e (previo al Remaster) | OGL | Sí | Igual que 1e, con los libros de 2e |
+| Pathfinder 2e (Remaster) | ORC | Sí | Aviso ORC + atribución por libro + aviso CUP |
+| D&D 5e | CC-BY-4.0 (SRD) | Sí, sin límite | La frase del SRD |
+
+Para Pathfinder (las dos ediciones), los anuncios dependen de que Paizo no considere el sitio un negocio. Si los ingresos crecen mucho, o si se cobra algo, hay que pasar a una licencia comercial de Paizo (Pathfinder Infinite o un acuerdo directo).
