@@ -119,4 +119,33 @@ class AccountDeletionIT extends AbstractIntegrationTest {
         assertThat(((Number) row.get("created_by_user_id")).longValue()).isEqualTo(dm.id());
         assertThat(jdbc.queryForObject("SELECT deleted_at IS NOT NULL FROM characters WHERE id = ?", Boolean.class, loose)).isTrue();
     }
+
+    /** Tesorería: el historial es permanente. Los movimientos quedan, con el autor anónimo. */
+    @Test
+    void losMovimientosDeLaTesoreriaSeConservanConElAutorAnonimo() throws Exception {
+        TestUser dm = api.register();
+        TestUser player = api.register();
+        JsonNode campaign = api.createCampaign(dm);
+        api.join(player, campaign);
+        long cid = campaign.get("id").asLong();
+        long pc = api.read(api.post("/api/characters", player,
+                Map.of("name", "Vela", "maxHp", 10, "baseInitiative", 1, "userId", player.id()))
+                .andExpect(status().isCreated())).get("id").asLong();
+        api.post("/api/characters/" + pc + "/campaigns/" + cid, player, null).andExpect(status().isNoContent());
+        String base = "/api/campaigns/" + cid + "/treasury";
+        long wallet = api.read(api.get(base, dm).andExpect(status().isOk())).get("characterWallets").get(0).get("id").asLong();
+        api.perform(post(base + "/movements").header("Idempotency-Key", "baja-cuenta-1"), player,
+                Map.of("type", "DEPOSIT", "targetWalletId", wallet, "coins", Map.of("po", "12"))).andExpect(status().isCreated());
+
+        deleteAccount(player);
+
+        JsonNode history = api.read(api.get(base + "/movements", dm).andExpect(status().isOk()));
+        assertThat(history).hasSize(1);
+        assertThat(history.get(0).get("actorUsername").isNull()).isTrue();
+        assertThat(history.get(0).get("requested").get("po").asLong()).isEqualTo(12);
+        assertThat(jdbc.queryForObject("SELECT po FROM wallets WHERE id = ?", Long.class, wallet)).isEqualTo(12L);
+        // El PJ pasó a ser un PNJ: su monedero lo administra el director.
+        api.perform(post(base + "/movements").header("Idempotency-Key", "baja-cuenta-2"), dm,
+                Map.of("type", "WITHDRAWAL", "sourceWalletId", wallet, "coins", Map.of("po", "2"))).andExpect(status().isCreated());
+    }
 }

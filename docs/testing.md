@@ -215,6 +215,96 @@ Todo se comprueba contra la API, en `security/PermissionMatrixIT`.
 | PM-08 | El código de invitación solo le llega al director (`/{id}`, `/`, `/my`, `/recent` y la respuesta de `join`); una campaña archivada no se transfiere | I | Ausente para el jugador; 409 |
 | PM-09 | Endpoints sin cobertura previa: lista de personajes, `GET`/`DELETE /api/characters/{id}`, `/campaigns/my`, `xp-logs/by-participant`, alta y baja de conjuros y dotes caseros en la campaña (solo el director) | I | 200 / 204 / 403 |
 
+### 2.7.2 Tesorería (V58)
+
+El detalle de cada etapa está en `docs/tesoreria/`.
+
+**Lógica monetaria** (`treasury/money`, unitarios):
+
+| ID | Caso | Tipo | Esperado |
+|---|---|---|---|
+| TM-01..04 | Los decimales bajan a las monedas menores (175,5 PO = 175 PO y 5 PP; 2,75 PT = 2 PT, 7 PO y 5 PP); los enteros nunca suben (15 PP siguen siendo 15 PP); mezcla de denominaciones; ceros a la derecha | U | Monedas exactas |
+| TM-05..08 | Decimales de más (1,55 PP), formatos inválidos (signo, exponente, dígitos no ASCII), cero y topes (10¹⁵ PC por operación) | U | `MoneyException` con su código; nunca redondea |
+| TM-10..15 | Pago con las monedas pedidas, con monedas menores antes que romper una mayor, vuelto en cascada, montos mixtos, fondos justos e insuficientes, cantidades grandes | U | Saldo exacto |
+| TM-16 | Propiedad sobre 20.000 pagos al azar: conserva el valor, nunca deja negativos y es determinista | U | Siempre |
+| TM-20..25 | Cambio de monedas: todo el oro a cobre, todo el cobre a platino con resto, cantidades parciales, errores, tope del monedero y propiedad sobre 10.000 cambios | U | Valor intacto |
+
+**Operaciones** (`TreasuryIT`):
+
+| ID | Caso | Tipo | Esperado |
+|---|---|---|---|
+| TR-01 | Los monederos de personaje se crean al abrir la tesorería, una sola vez; uno nuevo aparece al volver a abrirla | I | Uno por personaje |
+| TR-02..03 | Ingreso con decimales; retiro sin la moneda pedida (con vuelto) | I | 201 y saldo exacto |
+| TR-04 | Fondos insuficientes | I | 409; saldo y movimientos sin cambios |
+| TR-05 | Transferencias entre personajes y con fondos; a sí mismo | I | Total conservado; 400 |
+| TR-06 | **Atomicidad:** el destino no puede recibir (tope) o el origen no puede pagar | I | Ningún saldo cambia y no queda ningún movimiento |
+| TR-07 | Cambio de monedas en los dos sentidos, con resto y con cantidad parcial | I | 201; 400 si no alcanza para una moneda |
+| TR-08 | Ajustes del director (ingreso y egreso) | I | 201; 400 con los dos monederos |
+| TR-09 | **Correcciones:** compensan por valor y el original queda marcado; no se corrige dos veces, ni una corrección, ni un cambio, ni si el dinero ya se gastó | I | 201; 409 |
+| TR-10 | **Idempotencia:** la misma clave y el mismo pedido devuelven el original; con otro pedido, 409; sin clave o inválida, 400; la clave es por usuario | I | 200 con el mismo id; una sola fila |
+| TR-11 | Vista previa: calcula sin guardar, con los mismos errores | I | Sin filas nuevas |
+| TR-12 | Historial: filtros por tipo, monedero, personaje y fechas; paginación con `before`; `limit`, rango y tipo inválidos | I | Según el caso; 400 |
+| TR-13 | **Inmutabilidad:** no hay `PUT`/`PATCH`/`DELETE` de movimientos; el repositorio no tiene métodos de edición; las entidades son `@Immutable`; la suma de los asientos es el saldo | I | 404/405; fila intacta |
+| TR-14 | Fondos compartidos: alta, edición, archivo (congelado) y restauración; un monedero de personaje no se archiva | I | 201 / 200 / 409 / 400 |
+
+**Permisos** (`TreasuryPermissionIT`):
+
+| ID | Caso | Tipo | Esperado |
+|---|---|---|---|
+| TP-01 | Un saldo privado: otro jugador ve el personaje sin saldo y sin historial; el dueño y el director, todo | I | `balance` null; 404 |
+| TP-02 | El jugador pone su saldo en `PARTY`: el resto lo ve, pero no su historial ni puede operarlo; nadie más cambia su visibilidad | I | 200; 404; 403 |
+| TP-03 | Un PNJ oculto no aparece; en el historial sale anónimo (sin id ni nombre); no se le manda dinero; aparece al mostrarlo | I | 404; `hidden: true` |
+| TP-04 | El jugador solo ingresa, retira y cambia en sus monederos; ajustes y correcciones son del director | I | 403 / 404 |
+| TP-05 | Transferencias entre personajes: apagadas por defecto, las configura el director; nunca desde un monedero ajeno | I | 403 → 201 |
+| TP-06 | Fondos: los privados no existen para el jugador; depósitos y retiros según los permisos del fondo; su historial lo ve la mesa; crearlos es del director | I | 404 / 403 / 201 |
+| TP-07 | Campaña archivada: operaciones, visibilidad, configuración y fondos de solo lectura; el historial se lee | I | 409; 200 |
+| TP-08 | Monederos de otra campaña | I | 404; saldos intactos |
+| TP-09 | Anónimo, no miembro y campaña inexistente; un extraño no crea monederos | I | 401 / 403 / 404 |
+| TP-10 | Un personaje quitado de la campaña congela su monedero; al volver, recupera el mismo | I | 409; mismo id y saldo |
+| TP-11 | Los flags de acciones del resumen siguen el rol | I | Según el caso |
+| TP-12 | Los mensajes siguen el idioma pedido (`gp` en inglés) | I | Texto en inglés |
+
+**Concurrencia** (`TreasuryConcurrencyIT`, 16 hilos):
+
+| ID | Caso | Tipo | Esperado |
+|---|---|---|---|
+| TC-01 | 200 retiros de 1 PO a la vez contra 100 PO | I | Exactamente 100 dan 201 y 100 dan 409; saldo 0 |
+| TC-02 | 100 transferencias cruzadas A↔B a la vez | I | Todas 201, sin deadlocks; total intacto |
+| TC-03 | La misma `Idempotency-Key` enviada 10 veces a la vez | I | Un solo movimiento |
+
+`AccountDeletionIT` suma un caso: los movimientos de quien se da de baja se conservan con el autor anónimo, y su PJ (ahora PNJ) lo administra el director. `MigrationUpgradeIT` comprueba que las tablas de V58 quedan vacías después de migrar.
+
+**Robos del director** (`TreasuryTheftIT`, V59):
+
+| ID | Caso | Tipo | Esperado |
+|---|---|---|---|
+| TT-01 | Robo sin tirada | I | Baja el saldo; el jugador no ve el movimiento (ni filtrando por su monedero); el director lo ve con `concealed` |
+| TT-02 | Robo hacia el monedero de un PNJ, pagando con vuelto | I | El ladrón recibe las monedas; los dos libros cuadran |
+| TT-03 | Robo sin destino | I | El dinero desaparece; el libro cuadra |
+| TT-04 | Percepción ≥ CD | I | No queda oculto; el jugador lo ve como `THEFT`, sin los datos de la tirada y con el ladrón oculto anónimo |
+| TT-05 | Percepción < CD, y vista previa | I | Queda oculto; la vista previa devuelve `noticed` sin guardar nada |
+| TT-06 | Revelar | I | El jugador ve el robo y su corrección; revelar de nuevo da 200 sin duplicar; un movimiento común da 409 |
+| TT-07 | Corregir un robo | I | Si estaba oculto, la corrección nace oculta; si el jugador lo vio, no |
+| TT-08 | Un jugador roba o revela | I | 403 |
+| TT-09 | Sin fondos o con la campaña archivada | I | 409, sin cambios |
+| TT-10 | Idempotencia y validación | I | La misma clave con otra tirada da 409; tirada en otro tipo, fuera de rango o con origen igual al destino dan 400 |
+| TT-11 | CHECK de V59 | I | La base rechaza un ingreso oculto, un robo sin "se dio cuenta", una tirada a medias y un robo notado pero oculto |
+
+**Tiempo real** (`TreasuryStreamIT`, Etapa D). Para comprobar que alguien *no* recibió algo, después se manda un evento que todos ven (la configuración) y se mira lo que llegó antes:
+
+| ID | Caso | Tipo | Esperado |
+|---|---|---|---|
+| TS-01 | Conexión al stream | I | Sin sesión, 401; quien no es miembro, 403 o 404; el miembro recibe `ready` con `retry`, `no-transform` y `X-Accel-Buffering: no` |
+| TS-02 | Un ingreso al PJ de un jugador | I | Le llega al dueño y al director con el id; a otro jugador que no ve el saldo, nada |
+| TS-03 | Robo oculto y revelación | I | La jugadora recibe su monedero sin el id ni el PNJ; el director, todo; al revelar, `reveal` con el id |
+| TS-04 | Movimiento entre monederos que el jugador no ve | I | No le llega |
+| TS-05 | Operación rechazada o repetida | I | No avisa |
+| TS-06 | Archivar un fondo y mostrar un PNJ | I | Avisan con `wallet` |
+| TS-07 | Quien deja la campaña | I | Se cierra su conexión y no recibe más |
+| TS-08 | 7 conexiones del mismo usuario | I | Quedan 5; las más viejas se cierran |
+| TS-09 | Corrección de un robo oculto | I | Tampoco manda el id |
+| TS-10 | Movimiento en un fondo del grupo | I | Le llega a todos con el id |
+
 ### 2.8 Cabeceras de seguridad y CORS
 
 | ID | Caso | Tipo | Esperado |

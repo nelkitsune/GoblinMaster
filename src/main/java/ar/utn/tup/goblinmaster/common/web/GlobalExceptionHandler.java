@@ -194,6 +194,17 @@ public class GlobalExceptionHandler {
     }
 
     /**
+     * Bloqueo que no se pudo tomar (espera agotada o deadlock elegido como víctima): otra
+     * operación tocó los mismos datos a la vez. Nada quedó a medias (la transacción se revirtió),
+     * así que es un conflicto que se resuelve reintentando, no un error del servidor.
+     */
+    @ExceptionHandler(org.springframework.dao.ConcurrencyFailureException.class)
+    public ResponseEntity<ApiError> handleConcurrency(org.springframework.dao.ConcurrencyFailureException ex, HttpServletRequest req) {
+        log.warn("Conflicto de concurrencia en {} {}: {}", req.getMethod(), req.getRequestURI(), ex.getMostSpecificCause().getMessage());
+        return build(HttpStatus.CONFLICT, Messages.t("error.concurrency"), req);
+    }
+
+    /**
      * Un CHECK de la base rechazó el dato (MySQL 3819). Spring no lo clasifica como violación de
      * integridad, así que sin esto salía como 500. Cualquier otro error de acceso a datos sigue
      * siendo un 500.

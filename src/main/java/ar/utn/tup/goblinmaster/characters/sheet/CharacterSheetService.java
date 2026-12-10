@@ -14,6 +14,8 @@ import ar.utn.tup.goblinmaster.common.i18n.Messages;
 import ar.utn.tup.goblinmaster.users.User;
 import ar.utn.tup.goblinmaster.users.UserRepository;
 import ar.utn.tup.goblinmaster.users.UserService;
+import ar.utn.tup.goblinmaster.treasury.stream.TreasuryChanged;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.security.core.Authentication;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -55,16 +57,18 @@ public class CharacterSheetService {
     private final CharacterNoteRepository notes;
     private final UserService userService;
     private final UserRepository users;
+    private final ApplicationEventPublisher events;
 
     public CharacterSheetService(CampaignAccessService access, CampaignCharacterRepository links,
                                  CharacterAttributeRepository attributes, CharacterNoteRepository notes,
-                                 UserService userService, UserRepository users) {
+                                 UserService userService, UserRepository users, ApplicationEventPublisher events) {
         this.access = access;
         this.links = links;
         this.attributes = attributes;
         this.notes = notes;
         this.userService = userService;
         this.users = users;
+        this.events = events;
     }
 
     /** Quién mira, desde qué campaña y qué puede hacer con el personaje. */
@@ -126,6 +130,8 @@ public class CharacterSheetService {
         Ctx ctx = resolve(campaignId, characterId, auth);
         ctx.link().setVisibleToPlayers(visible);
         links.save(ctx.link());
+        // Un PNJ que aparece o desaparece cambia lo que los jugadores ven de la tesorería.
+        events.publishEvent(TreasuryChanged.wallets(campaignId, Set.of()));
     }
 
     // ---------------------------------------------------------------- atributos

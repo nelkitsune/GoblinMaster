@@ -9,10 +9,13 @@ import ar.utn.tup.goblinmaster.common.exception.NotFoundException;
 import ar.utn.tup.goblinmaster.users.User;
 import ar.utn.tup.goblinmaster.users.UserRepository;
 import ar.utn.tup.goblinmaster.users.UserService;
+import ar.utn.tup.goblinmaster.treasury.stream.TreasuryChanged;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.security.core.Authentication;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.util.Set;
 import java.security.SecureRandom;
 import java.time.Instant;
 import java.util.List;
@@ -30,16 +33,18 @@ public class CampaignService {
     private final UserRepository users;
     private final UserService userService;
     private final CampaignAccessService access;
+    private final ApplicationEventPublisher events;
 
     public CampaignService(CampaignRepository campaigns, CampaignMemberRepository members,
                            CampaignCharacterRepository campaignCharacters, UserRepository users,
-                           UserService userService, CampaignAccessService access) {
+                           UserService userService, CampaignAccessService access, ApplicationEventPublisher events) {
         this.campaigns = campaigns;
         this.members = members;
         this.campaignCharacters = campaignCharacters;
         this.users = users;
         this.userService = userService;
         this.access = access;
+        this.events = events;
     }
 
     // ---------- Campañas ----------
@@ -126,6 +131,8 @@ public class CampaignService {
         if (req.active() != null) {
             c.setActive(req.active());
             c.setDeletedAt(req.active() ? null : (c.getDeletedAt() != null ? c.getDeletedAt() : Instant.now()));
+            // La tesorería pasa a solo lectura (o vuelve a operar): que la vean al día.
+            events.publishEvent(TreasuryChanged.wallets(id, Set.of()));
         }
         Campaign saved = campaigns.save(c);
         return toDto(saved, members.countByCampaignId(id), null, saved.getOwner().getId());
@@ -140,6 +147,7 @@ public class CampaignService {
         c.setActive(false);
         c.setDeletedAt(Instant.now());
         campaigns.save(c);
+        events.publishEvent(TreasuryChanged.wallets(id, Set.of()));
     }
 
     // ---------- Miembros ----------
@@ -181,6 +189,8 @@ public class CampaignService {
             throw new BadRequestException(Messages.t("error.campaign.ownerCantLeave"));
         }
         members.deleteByCampaignIdAndUserId(campaignId, me.getId());
+        // Su stream de la tesorería se cierra con el próximo evento: que sea ahora.
+        events.publishEvent(TreasuryChanged.wallets(campaignId, Set.of()));
     }
 
     /** Código de invitación nuevo: el anterior deja de funcionar (por ejemplo, si se filtró). */
@@ -204,6 +214,7 @@ public class CampaignService {
             throw new BadRequestException(Messages.t("error.campaign.removeOwner"));
         }
         members.deleteByCampaignIdAndUserId(campaignId, userId);
+        events.publishEvent(TreasuryChanged.wallets(campaignId, Set.of()));
     }
 
     /**
@@ -291,6 +302,8 @@ public class CampaignService {
                 .orElseThrow(() -> new NotFoundException(Messages.t("error.campaign.characterNotInCampaign")));
         cc.setDeletedAt(Instant.now());
         campaignCharacters.save(cc);
+        // Su monedero queda congelado.
+        events.publishEvent(TreasuryChanged.wallets(campaignId, Set.of()));
     }
 
     // ---------- Imagen ----------

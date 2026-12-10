@@ -29,6 +29,7 @@ Campaigns, characters, experience, and a compendium of spells, feats and rules, 
 | 🏰 **Campaigns** | Owner and players, invite code, cover image, active or archived campaigns |
 | 🧙 **Characters** | PCs and NPCs linked to one or more campaigns |
 | 🎲 **Dice** | Its own dice engine, general and campaign rolls, group rolls and secret game master rolls |
+| 💰 **Treasury** | Character wallets and shared funds, physical coins per denomination, immutable history, hidden game master thefts and real time (SSE) |
 | 📈 **Experience** | XP log per session and per participant |
 | 📖 **Compendium** | Spells (by class and level), feats with prerequisites, and rules |
 | 🛠️ **Homebrew** | Each user creates their own spells, feats and rules, and enables them in their campaigns |
@@ -151,6 +152,7 @@ Integration tests start an empty MySQL 8.0 with Testcontainers and apply every m
   - `DB_URL` and `CORS_ALLOWED_ORIGINS` are required.
 - **Actuator:** only `/actuator/health` (with `liveness` and `readiness`), without details. It is not reachable from outside: Caddy only exposes the front.
 - **Example deployment** in `deploy/`: `docker-compose.prod.yml` with Caddy (automatic HTTPS), front, backend and MySQL with mandatory TLS; `backup.sh` and `restore.sh` for backups.
+- **Treasury real time (SSE):** the stream responds with `Cache-Control: no-transform` and `X-Accel-Buffering: no`, so no proxy compresses it or holds back events. Connections live in memory: run a single backend instance (or add a shared channel).
 - **Importing the official content in production:** `docker compose run --rm api --import-official --exit-after-import`.
 
 Full guide (HTTPS, secrets, migrations, updates, rollback, monitoring, logs and backups): [`docs/despliegue.md`](docs/despliegue.md) (Spanish). All variables: [`docs/variables-entorno.md`](docs/variables-entorno.md) (Spanish).
@@ -166,6 +168,9 @@ src/main/java/ar/utn/tup/goblinmaster
 │   ├── encounter/  each campaign's last initiative-tracker combat
 │   └── xplog/      per-session experience logs
 ├── dice/           dice rolls: engine (engine/), general and campaign history
+├── treasury/       treasury: wallets, transactions, permissions (TreasuryAccess),
+│   ├── money/      coin arithmetic in plain Java (change, exchanges, decimals)
+│   └── stream/     real time with SSE
 ├── characters/     characters (PCs and NPCs) and their campaign links
 │   └── sheet/      the sheet as seen from a campaign: custom attributes and notes with visibility
 ├── magic/          spells, caster classes, schools and subschools
@@ -196,6 +201,11 @@ erDiagram
     campaigns }o--o{ spells : "campaign_spells"
     campaigns }o--o{ feats : "campaign_feats"
     campaigns }o--o{ rules : "campaign_rules"
+    campaign_characters ||--o| wallets : "PC wallet"
+    campaigns ||--o{ wallets : "shared funds"
+    wallets ||--o{ wallet_movement_entries : "entries"
+    wallet_movements ||--|{ wallet_movement_entries : "affects"
+    wallet_movements ||--o| wallet_movement_reveals : "revealed"
 ```
 
 - **users** has a global role, `USER` or `ADMIN`, and a unique shareable `user_code`.
@@ -400,6 +410,39 @@ With the campaign archived, the history can be read but nobody can roll (409).
 </details>
 
 <details>
+<summary><b>Treasury</b></summary>
+
+<br>
+
+Wallets per character (one per character–campaign link) and shared funds (the party fund, a chest, a debt). Coins are stored **physically by denomination** (pp, gp, sp, cp): 15 gp stay 15 gp and are never normalized upward. An amount with decimals goes down to smaller coins (175.5 gp = 175 gp and 5 sp), and a payment without exact change is made with change. Everything uses integers (`BIGINT`), never `float`. The history is immutable: a mistake is undone with a correction.
+
+- **Visibility:** the game master sees everything. A player sees their own wallets, the balances others set to `PARTY` (without their history) and `PARTY` funds. A hidden NPC shows up anonymously.
+- **Integrity:** each operation locks its wallets (`SELECT … FOR UPDATE`, in id order) under `READ_COMMITTED`. The **`Idempotency-Key`** header is required for operations: the same key with the same request returns the original transaction (200), and with a different request it gives 409.
+- **Game master thefts** (`THEFT`): if the player doesn't notice (Perception < DC, or no roll), the transaction stays hidden from players until the game master reveals it. The balance drops anyway.
+- **Real time (SSE):** each change is announced after the commit, only with the ids each person can see. A hidden theft only announces the balance change. Properties: `app.treasury.stream.timeout-ms` (15 min), `max-per-user` (5) and `heartbeat-ms` (25 s). Connections live in memory: several instances would need a shared channel.
+
+Details in `docs/tesoreria/` (stages A–E and thefts).
+
+| Method | Path (under `/api/campaigns/{id}/treasury`) | Access |
+|---|---|---|
+| `GET` | `/`: summary (visible wallets, funds, transfer targets, total) | 👥 |
+| `PATCH` | `/settings` `{playersCanTransfer}`: transfers between players | 🏰 |
+| `GET` | `/wallets/{walletId}` | 👥 (if they see the balance) |
+| `PATCH` | `/wallets/{walletId}/visibility` `{visibility: PRIVATE\|PARTY}` | the PC's owner or 🏰 |
+| `POST` `PATCH` | `/wallets`, `/wallets/{walletId}` `{name, description, visibility, playersCanDeposit, playersCanWithdraw}`: shared funds | 🏰 |
+| `POST` | `/wallets/{walletId}/archive`, `/restore` | 🏰 |
+| `POST` | `/movements` `{type, sourceWalletId?, targetWalletId?, coins{pt,po,pp,pc}, exchangeFrom?, exchangeTo?, exchangeAmount?, description?, perception?{dc,result}}` with `Idempotency-Key`. Types: `DEPOSIT`, `WITHDRAWAL`, `TRANSFER`, `EXCHANGE`; `ADJUSTMENT` and `THEFT` are game master only | 👥 |
+| `POST` | `/movements/preview`: the same calculation and permissions, without saving (for a theft, whether the player notices) | 👥 |
+| `POST` | `/movements/{movementId}/correct` `{description?}` with `Idempotency-Key`: undoes it by value, only once | 🏰 |
+| `POST` | `/movements/{movementId}/reveal`: shows a hidden theft and its correction to players | 🏰 |
+| `GET` | `/movements?walletId&characterId&type&from&to&before&limit`: history, newest first; hidden transactions are filtered in the query | 👥 |
+| `GET` | `/stream`: SSE events `ready`, `movement`, `reveal`, `wallet` and `settings` with `{walletIds, movementId}` | 👥 |
+
+An archived campaign can be read but not operated on (409). The wallet of a character removed from the campaign is frozen; if they come back, they get the same one.
+
+</details>
+
+<details>
 <summary><b>Characters</b></summary>
 
 <br>
@@ -529,6 +572,18 @@ The legacy routes `/api/magic/spells/{id}/campaigns/{campaignId}` and `/api/magi
 | V55 | Sheet in `characters` (image, description, race, class, level 0–100, affiliation, location, additional information, `updated_at`), `campaign_characters.visible_to_players` (existing links stay visible; new NPCs start hidden), `character_attributes` (NULL `campaign_id` = the character's own; `dm_only` ones require a campaign) and `character_notes` (per campaign and character, with `visibility` and an author that becomes NULL on account deletion) |
 | V56 | `dice_rolls` (the operation: optional campaign, author that becomes NULL on account deletion, `kind` SINGLE/GROUP, `visibility` PERSONAL/PUBLIC/SECRET, situation, base formula, attribute and combat round; CHECK: no campaign ⇔ PERSONAL) and `dice_roll_results` (one result per target, with a copied name, full formula, total and JSON breakdown) |
 | V57 | The FKs `fk_ca_campaign`, `fk_cn_campaign` and `fk_dr_campaign` (from V55 and V56) go from `CASCADE` to `NO ACTION`, like the rest on the campaign side: campaigns are archived, and a manual `DELETE` must fail. It doesn't touch any rows |
+
+</details>
+
+<details>
+<summary><b>What changed in V58 and V59 (treasury)</b></summary>
+
+<br>
+
+| Version | Change |
+|---|---|
+| V58 | `wallets` (a character's, hanging from `campaign_characters`, or an entity's; balance per denomination, visibility, deposit and withdrawal permissions), `wallet_movements` (immutable header, with an `idempotency_key` unique per author and a request hash), `wallet_movement_entries` (one entry per wallet, with the change and the resulting balance) and `treasury_settings`. Everything `BIGINT`, with CHECKs on balances, amounts and the shape of each type. No triggers: the app user can't create them with the binlog on |
+| V59 | Type `THEFT`; columns `concealed`, `theft_dc`, `theft_perception` and `theft_noticed`, with their CHECKs; table `wallet_movement_reveals` (revealing a theft adds a row, it doesn't edit the transaction) |
 
 </details>
 

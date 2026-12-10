@@ -4,6 +4,7 @@ import ar.utn.tup.goblinmaster.auth.security.AuthCookies;
 import ar.utn.tup.goblinmaster.auth.security.CsrfCookieFilter;
 import ar.utn.tup.goblinmaster.auth.security.JsonSecurityHandlers;
 import ar.utn.tup.goblinmaster.auth.security.JwtAuthenticationFilter;
+import jakarta.servlet.DispatcherType;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -85,6 +86,8 @@ public class SecurityConfig {
                 .accessDeniedHandler(handlers.accessDeniedHandler()));
 
         http.authorizeHttpRequests(auth -> auth
+                // El reparto asíncrono de un stream (SSE) ya fue autorizado en el pedido original.
+                .dispatcherTypeMatchers(DispatcherType.ASYNC).permitAll()
                 .requestMatchers("/error").permitAll()
                 // Chequeo de salud del despliegue: solo responde {"status":"UP"}, sin detalles.
                 .requestMatchers(HttpMethod.GET, "/actuator/health", "/actuator/health/**").permitAll()
@@ -144,7 +147,8 @@ public class SecurityConfig {
                 .filter(s -> !s.isEmpty())
                 .toList());
         config.setAllowedMethods(List.of("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"));
-        config.setAllowedHeaders(List.of("Authorization", "Content-Type", "Accept-Language", "X-XSRF-TOKEN"));
+        // Idempotency-Key: las operaciones de la tesorería (evita registrar dos veces un reintento).
+        config.setAllowedHeaders(List.of("Authorization", "Content-Type", "Accept-Language", "X-XSRF-TOKEN", "Idempotency-Key"));
         config.setAllowCredentials(true);
 
         UrlBasedCorsConfigurationSource source = new UrlBasedCorsConfigurationSource();

@@ -126,7 +126,9 @@ class MigrationUpgradeIT extends AbstractIntegrationTest {
         assertThat(db.queryForObject("SELECT COUNT(*) FROM campaign_characters WHERE visible_to_players = TRUE", Integer.class)).isEqualTo(3);
         assertThat(db.queryForObject("SELECT COUNT(*) FROM campaign_members WHERE last_opened_at IS NOT NULL", Integer.class)).isZero();
         assertThat(db.queryForObject("SELECT COUNT(*) FROM characters WHERE race IS NOT NULL OR level IS NOT NULL OR image_url IS NOT NULL", Integer.class)).isZero();
-        for (String t : List.of("character_attributes", "character_notes", "campaign_encounters", "dice_rolls", "dice_roll_results")) {
+        // V58: los monederos de personajes se crean al abrir la tesorería, no en la migración.
+        for (String t : List.of("character_attributes", "character_notes", "campaign_encounters", "dice_rolls", "dice_roll_results",
+                "wallets", "wallet_movements", "wallet_movement_entries", "treasury_settings", "wallet_movement_reveals")) {
             assertThat(db.queryForObject("SELECT COUNT(*) FROM " + t, Integer.class)).as(t).isZero();
         }
 

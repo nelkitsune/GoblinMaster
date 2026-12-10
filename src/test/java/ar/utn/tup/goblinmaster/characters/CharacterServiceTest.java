@@ -8,6 +8,7 @@ import ar.utn.tup.goblinmaster.common.exception.NotFoundException;
 import ar.utn.tup.goblinmaster.users.User;
 import ar.utn.tup.goblinmaster.users.UserRepository;
 import ar.utn.tup.goblinmaster.users.UserService;
+import org.springframework.context.ApplicationEventPublisher;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.security.authentication.TestingAuthenticationToken;
@@ -40,7 +41,8 @@ class CharacterServiceTest {
         userService = mock(UserService.class);
         access = mock(CampaignAccessService.class);
         campaignCharacters = mock(CampaignCharacterRepository.class);
-        service = new CharacterService(characters, mock(UserRepository.class), userService, access, campaignCharacters);
+        service = new CharacterService(characters, mock(UserRepository.class), userService, access, campaignCharacters,
+                mock(ApplicationEventPublisher.class));
 
         npc = Character.builder().id(10L).createdBy(creator).name("Goblin").maxHp(7).baseInitiative(2).isNpc(true).build();
         when(characters.findByIdAndDeletedAtIsNull(10L)).thenReturn(Optional.of(npc));

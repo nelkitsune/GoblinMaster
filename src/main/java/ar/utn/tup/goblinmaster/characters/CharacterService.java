@@ -13,10 +13,13 @@ import ar.utn.tup.goblinmaster.common.exception.NotFoundException;
 import ar.utn.tup.goblinmaster.users.User;
 import ar.utn.tup.goblinmaster.users.UserRepository;
 import ar.utn.tup.goblinmaster.users.UserService;
+import ar.utn.tup.goblinmaster.treasury.stream.TreasuryChanged;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.security.core.Authentication;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.util.Set;
 import java.time.Instant;
 import java.util.List;
 
@@ -35,14 +38,17 @@ public class CharacterService {
     private final UserService userService;
     private final CampaignAccessService access;
     private final CampaignCharacterRepository campaignCharacters;
+    private final ApplicationEventPublisher events;
 
     public CharacterService(CharacterRepository characters, UserRepository users, UserService userService,
-                            CampaignAccessService access, CampaignCharacterRepository campaignCharacters) {
+                            CampaignAccessService access, CampaignCharacterRepository campaignCharacters,
+                            ApplicationEventPublisher events) {
         this.characters = characters;
         this.users = users;
         this.userService = userService;
         this.access = access;
         this.campaignCharacters = campaignCharacters;
+        this.events = events;
     }
 
     @Transactional
@@ -140,6 +146,8 @@ public class CharacterService {
                 }, () -> campaignCharacters.save(CampaignCharacter.builder().campaign(campaign).character(ch)
                         // Los PNJ entran ocultos: el director decide cuándo los ven los jugadores.
                         .visibleToPlayers(!Boolean.TRUE.equals(ch.getIsNpc())).build()));
+        // Un personaje nuevo (o que vuelve) cambia los monederos de la tesorería.
+        events.publishEvent(TreasuryChanged.wallets(campaignId, Set.of()));
     }
 
     /** Guarda la imagen del personaje y devuelve el id de Cloudinary de la anterior (para borrarla). */
