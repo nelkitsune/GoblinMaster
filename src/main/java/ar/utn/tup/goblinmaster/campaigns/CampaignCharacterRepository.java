@@ -11,7 +11,8 @@ public interface CampaignCharacterRepository extends JpaRepository<CampaignChara
 
     @Query("""
         select cc from CampaignCharacter cc
-        join fetch cc.character
+        join fetch cc.character ch
+        left join fetch ch.user
         where cc.campaign.id = :campaignId
     """)
     List<CampaignCharacter> findAllByCampaignId(@Param("campaignId") Long campaignId);
@@ -28,4 +29,19 @@ public interface CampaignCharacterRepository extends JpaRepository<CampaignChara
           and m.role = ar.utn.tup.goblinmaster.campaigns.CampaignMember.CampaignRole.OWNER
     """)
     boolean existsActiveInCampaignOwnedBy(@Param("characterId") Long characterId, @Param("email") String email);
+
+    /**
+     * Igual que {@link #existsActiveInCampaignOwnedBy}, pero solo cuenta campañas activas: es lo que
+     * habilita al director a editar un personaje (desde una campaña archivada no se edita nada).
+     */
+    @Query("""
+        select count(cc) > 0 from CampaignCharacter cc, CampaignMember m
+        where cc.character.id = :characterId
+          and cc.deletedAt is null
+          and cc.campaign.active = true
+          and m.campaign = cc.campaign
+          and m.user.email = :email
+          and m.role = ar.utn.tup.goblinmaster.campaigns.CampaignMember.CampaignRole.OWNER
+    """)
+    boolean existsInActiveCampaignOwnedBy(@Param("characterId") Long characterId, @Param("email") String email);
 }

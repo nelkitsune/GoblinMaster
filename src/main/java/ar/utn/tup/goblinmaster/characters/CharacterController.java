@@ -1,6 +1,11 @@
 package ar.utn.tup.goblinmaster.characters;
 
 import ar.utn.tup.goblinmaster.characters.dto.CharacterCreateRequest;
+import ar.utn.tup.goblinmaster.common.cloudinary.CloudinaryService;
+import ar.utn.tup.goblinmaster.common.cloudinary.ImageUploadResult;
+import org.springframework.http.MediaType;
+import org.springframework.web.multipart.MultipartFile;
+import java.util.Map;
 import ar.utn.tup.goblinmaster.characters.dto.CharacterResponse;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
@@ -15,9 +20,21 @@ import java.util.List;
 public class CharacterController {
 
     private final CharacterService service;
+    private final CloudinaryService cloudinary;
 
-    public CharacterController(CharacterService service) {
+    public CharacterController(CharacterService service, CloudinaryService cloudinary) {
         this.service = service;
+        this.cloudinary = cloudinary;
+    }
+
+    /** Imagen del personaje: la puede cambiar quien puede editarlo. */
+    @PostMapping(value = "/{id}/image", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    public Map<String, String> uploadImage(@PathVariable Long id, @RequestPart("file") MultipartFile file, Authentication auth) {
+        service.ensureManageable(id, auth);
+        ImageUploadResult res = cloudinary.uploadImage(file, "goblinmaster/characters/" + id);
+        String previous = service.updateImage(id, res.secureUrl(), res.publicId(), auth);
+        cloudinary.deleteImageQuietly(previous);
+        return Map.of("imageUrl", res.secureUrl());
     }
 
     @PostMapping

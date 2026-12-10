@@ -4,6 +4,9 @@ import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
+import org.springframework.data.domain.Pageable;
+
+import java.time.Instant;
 import java.util.List;
 
 public interface CampaignRepository extends JpaRepository<Campaign, Long> {
@@ -26,6 +29,24 @@ public interface CampaignRepository extends JpaRepository<Campaign, Long> {
     List<CampaignWithCount> findUserCampaignsWithFilters(@Param("userId") Long userId,
                                                          @Param("active") Boolean active,
                                                          @Param("name") String name);
+
+    /** Campañas que el usuario abrió alguna vez, de la más reciente a la más vieja. */
+    @Query("""
+        SELECT c as campaign, COUNT(DISTINCT m) as membersCount, me.lastOpenedAt as lastOpenedAt
+        FROM CampaignMember me
+        JOIN me.campaign c
+        LEFT JOIN c.members m
+        WHERE me.user.id = :userId AND me.lastOpenedAt IS NOT NULL
+        GROUP BY c, me.lastOpenedAt
+        ORDER BY me.lastOpenedAt DESC
+    """)
+    List<RecentCampaign> findRecentForUser(@Param("userId") Long userId, Pageable page);
+
+    interface RecentCampaign {
+        Campaign getCampaign();
+        long getMembersCount();
+        Instant getLastOpenedAt();
+    }
 
     interface CampaignWithCount {
         Campaign getCampaign();

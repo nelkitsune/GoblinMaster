@@ -22,4 +22,12 @@ public class CampaignCharacter {
 
     @Column(name = "deleted_at")
     private java.time.Instant deletedAt;
+
+    /**
+     * Si los jugadores de la campaña ven al personaje. Solo cuenta para los PNJ: los PJ se ven
+     * siempre. Los PNJ nuevos se vinculan ocultos.
+     */
+    @Column(name = "visible_to_players", nullable = false)
+    @Builder.Default
+    private boolean visibleToPlayers = true;
 }

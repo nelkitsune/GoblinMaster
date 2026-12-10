@@ -17,6 +17,19 @@ public interface CampaignMemberRepository extends JpaRepository<CampaignMember, 
     void deleteByCampaignIdAndUserId(Long campaignId, Long userId);
     long countByCampaignId(Long campaignId);
 
+    /**
+     * Marca la campaña como abierta por el usuario. UPDATE directo: no pasa por la entidad
+     * Campaign, así que no cambia campaigns.updated_at. Devuelve 0 si no es miembro.
+     */
+    @org.springframework.data.jpa.repository.Modifying(clearAutomatically = true, flushAutomatically = true)
+    @org.springframework.data.jpa.repository.Query("""
+            update CampaignMember m set m.lastOpenedAt = :now
+            where m.campaign.id = :campaignId and m.user.id = :userId
+            """)
+    int touchLastOpened(@org.springframework.data.repository.query.Param("campaignId") Long campaignId,
+                        @org.springframework.data.repository.query.Param("userId") Long userId,
+                        @org.springframework.data.repository.query.Param("now") java.time.Instant now);
+
     /** true si {@code playerId} participa de alguna campaña que dirige {@code ownerId}. */
     @org.springframework.data.jpa.repository.Query("""
             select count(m) > 0 from CampaignMember m

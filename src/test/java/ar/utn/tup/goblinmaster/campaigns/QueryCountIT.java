@@ -73,4 +73,23 @@ class QueryCountIT extends AbstractIntegrationTest {
 
         assertThat(withSeven).as("consultas con 7 jugadores (con 1 fueron %d)", withOne).isEqualTo(withOne);
     }
+
+    @Test
+    void PF02_lasRecientesNoCrecenConLaCantidadDeCampanas() throws Exception {
+        TestUser owner = api.register();
+        for (int i = 0; i < 2; i++) {
+            long id = api.createCampaign(owner).get("id").asLong();
+            api.join(api.register(), api.read(api.get("/api/campaigns/" + id, owner)));
+            api.post("/api/campaigns/" + id + "/opened", owner, null).andExpect(status().isNoContent());
+        }
+        long withTwo = statementsFor("/api/campaigns/recent?limit=20", owner);
+        for (int i = 0; i < 6; i++) {
+            long id = api.createCampaign(owner).get("id").asLong();
+            api.join(api.register(), api.read(api.get("/api/campaigns/" + id, owner)));
+            api.post("/api/campaigns/" + id + "/opened", owner, null).andExpect(status().isNoContent());
+        }
+        long withEight = statementsFor("/api/campaigns/recent?limit=20", owner);
+
+        assertThat(withEight).as("consultas con 8 recientes (con 2 fueron %d)", withTwo).isEqualTo(withTwo);
+    }
 }

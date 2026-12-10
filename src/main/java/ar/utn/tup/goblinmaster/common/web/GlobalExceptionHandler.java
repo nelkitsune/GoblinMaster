@@ -167,6 +167,48 @@ public class GlobalExceptionHandler {
         return build(HttpStatus.PAYLOAD_TOO_LARGE, Messages.t("error.image.tooLarge"), req);
     }
 
+    /** Content-Type que el endpoint no acepta (por ejemplo, texto donde se espera JSON). */
+    @ExceptionHandler(org.springframework.web.HttpMediaTypeNotSupportedException.class)
+    public ResponseEntity<ApiError> handleMediaType(org.springframework.web.HttpMediaTypeNotSupportedException ex,
+                                                    HttpServletRequest req) {
+        return build(HttpStatus.UNSUPPORTED_MEDIA_TYPE, Messages.t("error.mediaType"), req);
+    }
+
+    /** El cliente pide un formato que no se produce: se responde 406 sin cuerpo (no hay formato aceptable). */
+    @ExceptionHandler(org.springframework.web.HttpMediaTypeNotAcceptableException.class)
+    public ResponseEntity<Void> handleNotAcceptable(org.springframework.web.HttpMediaTypeNotAcceptableException ex) {
+        return ResponseEntity.status(HttpStatus.NOT_ACCEPTABLE).build();
+    }
+
+    /** Subida que no es multipart o está mal formada. */
+    @ExceptionHandler(org.springframework.web.multipart.MultipartException.class)
+    public ResponseEntity<ApiError> handleMultipart(org.springframework.web.multipart.MultipartException ex, HttpServletRequest req) {
+        log.warn("Subida inválida en {} {}: {}", req.getMethod(), req.getRequestURI(), ex.getMessage());
+        return build(HttpStatus.BAD_REQUEST, Messages.t("error.invalidUpload"), req);
+    }
+
+    /** Orden por una propiedad que no existe (?sort=foo). */
+    @ExceptionHandler(org.springframework.data.mapping.PropertyReferenceException.class)
+    public ResponseEntity<ApiError> handleSort(org.springframework.data.mapping.PropertyReferenceException ex, HttpServletRequest req) {
+        return build(HttpStatus.BAD_REQUEST, Messages.t("error.param.invalid", "sort"), req);
+    }
+
+    /**
+     * Un CHECK de la base rechazó el dato (MySQL 3819). Spring no lo clasifica como violación de
+     * integridad, así que sin esto salía como 500. Cualquier otro error de acceso a datos sigue
+     * siendo un 500.
+     */
+    @ExceptionHandler(org.springframework.dao.DataAccessException.class)
+    public ResponseEntity<ApiError> handleDataAccess(org.springframework.dao.DataAccessException ex, HttpServletRequest req) {
+        for (Throwable t = ex; t != null; t = t.getCause()) {
+            if (t instanceof java.sql.SQLException sql && sql.getErrorCode() == 3819) {
+                log.warn("CHECK violado en {} {}: {}", req.getMethod(), req.getRequestURI(), sql.getMessage());
+                return build(HttpStatus.BAD_REQUEST, Messages.t("error.invalidData"), req);
+            }
+        }
+        return handleUnexpected(ex, req);
+    }
+
     @ExceptionHandler(ResponseStatusException.class)
     public ResponseEntity<ApiError> handleResponseStatus(ResponseStatusException ex, HttpServletRequest req) {
         HttpStatusCode status = ex.getStatusCode();

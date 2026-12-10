@@ -28,6 +28,7 @@ Campañas, personajes, experiencia y un compendio de conjuros, dotes y reglas, c
 | 🔐 **Autenticación JWT** | Registro, login y roles globales (`USER` / `ADMIN`) |
 | 🏰 **Campañas** | Dueño y jugadores, código de invitación, imagen de portada, campañas activas o archivadas |
 | 🧙 **Personajes** | PJ y PNJ vinculados a una o varias campañas |
+| 🎲 **Tiradas** | Motor de dados propio, tiradas generales y de campaña, grupales y secretas del director |
 | 📈 **Experiencia** | Registro de XP por sesión y por participante |
 | 📖 **Compendio** | Conjuros (por clase y nivel), dotes con prerrequisitos y reglas |
 | 🛠️ **Contenido casero** | Cada usuario crea sus propios conjuros, dotes y reglas, y los habilita en sus campañas |
@@ -99,6 +100,7 @@ docker compose up -d
 | `RATE_LIMIT_LOGIN_PER_IP` | | Logins por IP cada 10 minutos | `30` |
 | `RATE_LIMIT_LOGIN_FAILURES_PER_EMAIL` | | Logins fallidos por email cada 15 minutos | `5` |
 | `RATE_LIMIT_REGISTER_PER_IP` | | Registros por IP por hora | `10` |
+| `RATE_LIMIT_DICE_PER_MINUTE` | | Tiradas de dados por IP por minuto | `120` |
 | `LEGAL_TERMS_VERSION` | | Versión de los Términos y la Política de privacidad que se guarda al registrarse. Tiene que coincidir con la fecha de `content/legal/es/` del front | `2026-12-05` |
 
 ✅ obligatoria · 🖼️ solo para subir imágenes
@@ -159,8 +161,11 @@ src/main/java/ar/utn/tup/goblinmaster
 ├── users/          perfil propio, avatar y administración de usuarios
 ├── campaigns/      campañas, miembros, invitaciones, imagen y homebrew habilitado
 │   ├── CampaignAccessService   chequeos compartidos de miembro y de dueño
+│   ├── encounter/  último combate del gestor de iniciativa de cada campaña
 │   └── xplog/      registros de experiencia por sesión
+├── dice/           tiradas de dados: motor (engine/), historial general y de campaña
 ├── characters/     personajes (PJ y PNJ) y su vínculo con campañas
+│   └── sheet/      ficha vista desde una campaña: atributos personalizados y notas con visibilidad
 ├── magic/          conjuros, clases lanzadoras, escuelas y subescuelas
 ├── feats/          dotes, tipos y prerrequisitos (grupos y condiciones)
 ├── rules/          reglas oficiales y caseras
@@ -259,6 +264,8 @@ sequenceDiagram
 
 El informe completo (base de datos, cabeceras, dependencias y matriz de amenazas) está en [`docs/seguridad.md`](docs/seguridad.md).
 
+**Auditoría:** el cierre de la auditoría de 2026-12-05, con el estado de cada hallazgo, los resultados finales (37 unitarios + 77 de integración, 80,6 % de líneas; Lighthouse 100 en todas las categorías) y la checklist de publicación, está en [`docs/auditoria/informe-final.md`](docs/auditoria/informe-final.md).
+
 **Legal:** los borradores de términos, privacidad, cookies, propiedad intelectual (Paizo, OGL, licencias), normas de la comunidad y baja de cuenta están en el front (`content/legal/es/`, publicados en `/legal`). La investigación, las fuentes y los bloqueantes antes de publicar están en [`docs/legal.md`](docs/legal.md).
 
 - **El rol se lee de la base en cada petición**, no del token. Un usuario desactivado pierde el acceso aunque su token siga vigente.
@@ -269,7 +276,7 @@ El informe completo (base de datos, cabeceras, dependencias y matriz de amenazas
 | `ADMIN` | global | Crear contenido oficial y administrar usuarios |
 | `USER` | global | Todo lo demás |
 | `OWNER` | campaña | Editar la campaña, gestionar jugadores, registrar XP y habilitar contenido casero |
-| `PLAYER` | campaña | Consultar la campaña y gestionar sus propios personajes |
+| `PLAYER` | campaña | Consultar la campaña, crear y editar sus propios PJ y escribir notas (personales, para toda la mesa, solo entre jugadores o con el director) |
 
 El contenido casero lo ve solo su autor o los miembros de una campaña donde está habilitado. Para cualquier otro usuario responde `404`.
 
@@ -327,7 +334,7 @@ Todas las respuestas de error usan el mismo cuerpo. `message` y `fieldErrors` vi
 | `DELETE` | `/api/users/{id}` | 👑 |
 | `POST` | `/api/users/{id}/restore` (no aplica a cuentas dadas de baja por su titular) | 👑 |
 
-**Baja de cuenta.** Las campañas que dirige pasan al jugador más antiguo, o se archivan si no tienen jugadores. Su contenido casero se borra, también de las campañas. Sus personajes quedan como PNJ del director, y los que no están en ninguna campaña se borran (borrado lógico). La fila del usuario se anonimiza (`deleted-<id>@invalid`, `usuario-eliminado-<id>`), se desactiva y pierde la foto de Cloudinary.
+**Baja de cuenta.** Las campañas que dirige pasan al jugador más antiguo, o se archivan si no tienen jugadores. Su contenido casero se borra, también de las campañas. Sus personajes quedan como PNJ del director, y los que no están en ninguna campaña se borran (borrado lógico). Sus notas personales se borran; las demás quedan sin autor. La fila del usuario se anonimiza (`deleted-<id>@invalid`, `usuario-eliminado-<id>`), se desactiva y pierde la foto de Cloudinary.
 
 </details>
 
@@ -340,6 +347,9 @@ Todas las respuestas de error usan el mismo cuerpo. `message` y `fieldErrors` vi
 |---|---|---|
 | `POST` | `/api/campaigns` | 🔑 quien la crea queda como OWNER |
 | `GET` | `/api/campaigns` (filtros `status`: `all`, `active` o `archived`; `name`) y `/api/campaigns/my` | 🔑 solo las campañas de las que es miembro |
+| `GET` | `/api/campaigns/recent?limit=` (1 a 20, 4 por defecto): las últimas que abrió el usuario, con `lastOpenedAt` | 🔑 |
+| `POST` | `/api/campaigns/{id}/opened`: registra que el usuario la abrió (204; vale también si está archivada) | 👥 |
+| `GET` `PUT` `DELETE` | `/api/campaigns/{id}/encounter`: último combate del gestor de iniciativa (uno por campaña). `GET` da 204 si no hay; `PUT` reemplaza el combate y exige la `version` que se cargó (409 si otro dispositivo lo cambió); `DELETE` es "empezar de cero". Con la campaña archivada solo se puede leer | 🏰 |
 | `GET` | `/api/campaigns/{id}` | 👥 |
 | `PATCH` `DELETE` | `/api/campaigns/{id}` | 🏰 |
 | `POST` | `/api/campaigns/join` (`{ "code": "…" }`) | 🔑 |
@@ -351,6 +361,10 @@ Todas las respuestas de error usan el mismo cuerpo. `message` y `fieldErrors` vi
 | `POST` | `/api/campaigns/{id}/transfer-owner` | 🏰 |
 | `GET` | `/api/campaigns/{id}/characters` | 👥 |
 | `DELETE` | `/api/campaigns/{id}/characters/{characterId}` | 🏰 |
+| `GET` | `/api/campaigns/{id}/characters/{characterId}`: ficha vista desde la campaña (datos, atributos visibles para quien pide y permisos: `canEdit`, `viewerIsDm`, `readOnly`). Un PNJ oculto responde 404 a los jugadores | 👥 |
+| `PATCH` | `/api/campaigns/{id}/characters/{characterId}/visibility` `{visibleToPlayers}`: mostrar u ocultar un PNJ a los jugadores | 🏰 |
+| `POST` `PATCH` `DELETE` | `/api/campaigns/{id}/characters/{characterId}/attributes[/{attributeId}]`: atributos `{name, value, valueType: TEXT\|NUMBER\|BOOLEAN, displayOrder, dmOnly}`. Los públicos son del personaje y se ven en todas sus campañas; los `dmOnly` son de esta campaña y solo los ve y edita el director | quien puede editar el personaje; `dmOnly`: 🏰 |
+| `GET` `POST` `PATCH` `DELETE` | `/api/campaigns/{id}/characters/{characterId}/notes[/{noteId}]`: notas `{title, content, visibility}`. La lista trae solo las que el usuario puede leer (ver abajo). Las edita su autor; el director también puede borrar las que lee | 👥 |
 | `POST` | `/api/campaigns/{id}/image` (multipart `file`) | 🏰 |
 | `GET` | `/api/campaigns/{id}/homebrew` | 👥 |
 | `POST` `DELETE` | `/api/campaigns/{id}/homebrew/{spells\|feats\|rules}/{itemId}` | 🏰 |
@@ -363,6 +377,27 @@ Todas las respuestas de error usan el mismo cuerpo. `message` y `fieldErrors` vi
 </details>
 
 <details>
+<summary><b>Tiradas de dados</b></summary>
+
+<br>
+
+El backend calcula todas las tiradas con un parser propio (sin `eval`) y `SecureRandom`. Fórmula: dados y números con `+` o `-` (`1d20+5`, `2d6+1d4-1`), con `kh`/`kl` opcional (`2d20kh1`, `4d6kl1`). Topes: 100 caracteres, 20 términos, 200 dados, de 2 a 1000 caras. Cada tirada admite modificadores con nombre `{label, value}`. Detalle en `docs/reforma/04-etapa-4.md`.
+
+**Etapa 5 de la reforma (integración):** el código de invitación (`joinCode`) solo le llega al director; transferir una campaña archivada da `409`; un `Content-Type` no soportado da `415`, un `Accept` imposible `406`, y una subida mal formada, un `sort` inexistente o un CHECK violado, `400` (antes, `500`). La matriz de permisos, la prueba de actualización con datos y el informe final están en `docs/reforma/05-informe-final.md`.
+
+| Método | Ruta | Acceso |
+|---|---|---|
+| `POST` | `/api/dice/roll` `{formula, modifiers, label}`: con sesión guarda una tirada general (201); sin sesión solo responde (200, `id` null). Límite por IP (`RATE_LIMIT_DICE_PER_MINUTE`) | 🌐 |
+| `GET` `DELETE` | `/api/dice/rolls?limit&before`: mi historial general / vaciarlo | 🔑 |
+| `POST` | `/api/campaigns/{id}/rolls` `{formula, modifiers, label, characterId?, visibility: PUBLIC\|SECRET, inCombat}`. Un jugador solo tira públicas y con un PJ propio; `SECRET` es del director | 👥 |
+| `POST` | `/api/campaigns/{id}/rolls/group` `{formula, label, attributeName?, visibility, inCombat, modifiers, targets[1..30]{characterId?\|name?, modifiers}}`: fórmula + atributo numérico de cada ficha + modificadores para todos y por objetivo. Los atributos `dmOnly` solo cuentan en una secreta | 🏰 |
+| `GET` | `/api/campaigns/{id}/rolls?limit&before&filter=all\|public\|secret\|mine` y `/rolls/{rollId}`. A un jugador las secretas no le llegan (se filtran en la consulta; por id dan 404) y los PNJ ocultos salen anónimos (`hiddenCharacter`) | 👥 (`secret`: 🏰) |
+
+Con la campaña archivada se puede leer el historial, pero no tirar (409).
+
+</details>
+
+<details>
 <summary><b>Personajes</b></summary>
 
 <br>
@@ -371,8 +406,21 @@ Todas las respuestas de error usan el mismo cuerpo. `message` y `fieldErrors` vi
 |---|---|---|
 | `POST` | `/api/characters` | 🔑 el dueño sale del token |
 | `GET` | `/api/characters` | 🔑 solo los propios |
-| `GET` `PATCH` `DELETE` | `/api/characters/{id}` | dueño, o OWNER de una campaña que lo contiene |
-| `POST` | `/api/characters/{id}/campaigns/{campaignId}` | miembro de la campaña y dueño del personaje, u OWNER |
+| `GET` `PATCH` `DELETE` | `/api/characters/{id}` | creador o jugador asignado. El OWNER de una campaña que lo contiene lo lee (aunque esté archivada) y lo edita solo si la campaña está activa; no lo da de baja entero: lo quita de su campaña (`403` `error.character.deleteForbidden`) |
+| `POST` | `/api/characters/{id}/campaigns/{campaignId}` | miembro de la campaña y dueño del personaje, u OWNER. Un PNJ solo lo suma el OWNER, y entra oculto para los jugadores |
+| `POST` | `/api/characters/{id}/image` (multipart `file`): imagen del personaje | quien puede editarlo |
+
+Los personajes guardan una ficha opcional (raza, clase, nivel, afiliación, ubicación, descripción, información adicional e imagen) que vale en todas sus campañas. El jugador de un PJ edita su ficha, pero no lo reasigna ni lo vuelve PNJ: eso lo decide quien lo creó o el director.
+
+**Visibilidad de las notas** (una nota es de un personaje dentro de una campaña):
+
+| `visibility` | La escribe | La leen |
+|---|---|---|
+| `DM_PRIVATE` | el director | solo el director |
+| `SHARED` | cualquiera | toda la mesa |
+| `PERSONAL` | un jugador | solo su autor (el director no) |
+| `PLAYERS` | un jugador | los jugadores (el director no) |
+| `PLAYER_DM` | cualquiera | el autor, el director y el jugador del personaje; no los demás jugadores. El director solo puede usarla si el personaje tiene un jugador en la campaña |
 
 </details>
 
@@ -460,7 +508,7 @@ Las rutas heredadas `/api/magic/spells/{id}/campaigns/{campaignId}` y `/api/magi
 </details>
 
 <details>
-<summary><b>Qué cambia de V45 a V52 (idiomas, sesión, restricciones y términos)</b></summary>
+<summary><b>Qué cambia de V45 a V57 (idiomas, sesión, restricciones, términos, recientes, combate, fichas, tiradas y FK)</b></summary>
 
 <br>
 
@@ -474,6 +522,11 @@ Las rutas heredadas `/api/magic/spells/{id}/campaigns/{campaignId}` y `/api/magi
 | V50 | `users.token_version` (revocación de sesiones), `users.created_at` y `users.deleted_at` (baja de cuenta) |
 | V51 | Restricciones CHECK: iniciativa base entre -100 y 100, XP por sesión hasta 10.000.000 y `token_version` ≥ 0 |
 | V52 | `users.terms_accepted_at` y `users.terms_version`: constancia de la aceptación de los Términos y la Política de privacidad al registrarse |
+| V53 | `campaign_members.last_opened_at` (nullable) e índice `(user_id, last_opened_at)`: "últimas campañas usadas" del dashboard. Es un dato del miembro: no toca `campaigns.updated_at` |
+| V54 | `campaign_encounters` (uno por campaña, con `round_number` y `version` para el control de concurrencia) y `campaign_encounter_combatants` (posición, personaje opcional, PG, iniciativa, turno y derribado, con CHECKs de rango). Guarda el último combate de cada campaña; el combate sin campaña no se guarda en el backend |
+| V55 | Ficha en `characters` (imagen, descripción, raza, clase, nivel 0–100, afiliación, ubicación, información adicional, `updated_at`), `campaign_characters.visible_to_players` (los vínculos existentes quedan visibles; los PNJ nuevos entran ocultos), `character_attributes` (`campaign_id` nulo = del personaje; los `dm_only` exigen campaña) y `character_notes` (por campaña y personaje, con `visibility` y autor que pasa a NULL si se da de baja) |
+| V56 | `dice_rolls` (la operación: campaña opcional, autor que pasa a NULL si se da de baja, `kind` SINGLE/GROUP, `visibility` PERSONAL/PUBLIC/SECRET, situación, fórmula base, atributo y ronda del combate; CHECK: sin campaña ⇔ PERSONAL) y `dice_roll_results` (un resultado por objetivo, con nombre copiado, fórmula completa, total y desglose en JSON) |
+| V57 | Las FK `fk_ca_campaign`, `fk_cn_campaign` y `fk_dr_campaign` (de V55 y V56) pasan de `CASCADE` a `NO ACTION`, como el resto del lado de la campaña: las campañas se archivan y un `DELETE` manual tiene que fallar. No toca filas |
 
 </details>
 

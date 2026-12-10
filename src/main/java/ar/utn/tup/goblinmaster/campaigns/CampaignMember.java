@@ -25,5 +25,9 @@ public class CampaignMember {
     @Column(name = "joined_at", nullable = false, insertable = false, updatable = false)
     private java.time.Instant joinedAt;
 
+    /** Última vez que este miembro abrió la campaña (acceso rápido del dashboard). */
+    @Column(name = "last_opened_at")
+    private java.time.Instant lastOpenedAt;
+
     public enum CampaignRole { OWNER, PLAYER }
 }

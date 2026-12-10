@@ -90,6 +90,8 @@ public class SecurityConfig {
                 .requestMatchers(HttpMethod.GET, "/actuator/health", "/actuator/health/**").permitAll()
                 .requestMatchers(HttpMethod.OPTIONS, "/**").permitAll()
                 .requestMatchers(HttpMethod.POST, "/auth/login", "/auth/register", "/auth/logout").permitAll()
+                // Tirar dados sin campaña es público (con límite por IP); no guarda nada si no hay sesión.
+                .requestMatchers(HttpMethod.POST, "/api/dice/roll").permitAll()
 
                 // Rutas de lectura que dependen del usuario: requieren sesión aunque sean GET.
                 .requestMatchers(HttpMethod.GET,

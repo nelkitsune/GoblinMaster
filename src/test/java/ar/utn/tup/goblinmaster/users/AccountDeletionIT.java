@@ -108,7 +108,7 @@ class AccountDeletionIT extends AbstractIntegrationTest {
         TestUser player = api.register();
         JsonNode c = api.createCampaign(dm);
         api.join(player, c);
-        long inCampaign = api.read(api.post("/api/characters", player, Map.of("name", "Valeros", "maxHp", 10, "baseInitiative", 1, "isNpc", false))).get("id").asLong();
+        long inCampaign = api.read(api.post("/api/characters", player, Map.of("name", "Guerrero", "maxHp", 10, "baseInitiative", 1, "isNpc", false, "userId", player.id()))).get("id").asLong();
         api.post("/api/characters/" + inCampaign + "/campaigns/" + c.get("id"), player, null).andExpect(status().is2xxSuccessful());
         long loose = api.read(api.post("/api/characters", player, Map.of("name", "Suelto", "maxHp", 5, "baseInitiative", 0, "isNpc", false))).get("id").asLong();
 

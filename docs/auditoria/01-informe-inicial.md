@@ -241,6 +241,8 @@ El detalle está en [`docs/legal.md`](../legal.md).
 
 ### 4.4 Estado después de la Fase 8 (2026-12-05)
 
+> El cierre de la auditoría (Fase 9), con el estado final de cada hallazgo y la checklist de publicación, está en [`informe-final.md`](informe-final.md).
+
 El detalle está en [`docs/despliegue.md`](../despliegue.md) y [`docs/variables-entorno.md`](../variables-entorno.md).
 
 | Tema | Estado |

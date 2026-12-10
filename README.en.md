@@ -28,6 +28,7 @@ Campaigns, characters, experience, and a compendium of spells, feats and rules, 
 | 🔐 **JWT authentication** | Sign-up, login and global roles (`USER` / `ADMIN`) |
 | 🏰 **Campaigns** | Owner and players, invite code, cover image, active or archived campaigns |
 | 🧙 **Characters** | PCs and NPCs linked to one or more campaigns |
+| 🎲 **Dice** | Its own dice engine, general and campaign rolls, group rolls and secret game master rolls |
 | 📈 **Experience** | XP log per session and per participant |
 | 📖 **Compendium** | Spells (by class and level), feats with prerequisites, and rules |
 | 🛠️ **Homebrew** | Each user creates their own spells, feats and rules, and enables them in their campaigns |
@@ -101,6 +102,7 @@ docker compose up -d
 | `RATE_LIMIT_LOGIN_PER_IP` | | Logins per IP every 10 minutes | `30` |
 | `RATE_LIMIT_LOGIN_FAILURES_PER_EMAIL` | | Failed logins per email every 15 minutes | `5` |
 | `RATE_LIMIT_REGISTER_PER_IP` | | Sign-ups per IP per hour | `10` |
+| `RATE_LIMIT_DICE_PER_MINUTE` | | Dice rolls per IP per minute | `120` |
 | `LEGAL_TERMS_VERSION` | | Version of the Terms and the Privacy Policy stored at sign-up. It must match the date in the front's `content/legal/es/` | `2026-12-05` |
 
 ✅ required · 🖼️ only for image uploads
@@ -161,8 +163,11 @@ src/main/java/ar/utn/tup/goblinmaster
 ├── users/          own profile, avatar and user administration
 ├── campaigns/      campaigns, members, invites, image and enabled homebrew
 │   ├── CampaignAccessService   shared member and owner checks
+│   ├── encounter/  each campaign's last initiative-tracker combat
 │   └── xplog/      per-session experience logs
+├── dice/           dice rolls: engine (engine/), general and campaign history
 ├── characters/     characters (PCs and NPCs) and their campaign links
+│   └── sheet/      the sheet as seen from a campaign: custom attributes and notes with visibility
 ├── magic/          spells, caster classes, schools and subschools
 ├── feats/          feats, types and prerequisites (groups and conditions)
 ├── rules/          official and homebrew rules
@@ -261,6 +266,8 @@ sequenceDiagram
 
 The full report (database, headers, dependencies and threat matrix) is in [`docs/seguridad.md`](docs/seguridad.md) (Spanish).
 
+**Audit:** the closing report of the 2026-12-05 audit, with the status of every finding, the final results (37 unit + 77 integration tests, 80.6 % line coverage; Lighthouse 100 in every category) and the go-live checklist, is in [`docs/auditoria/informe-final.md`](docs/auditoria/informe-final.md) (Spanish).
+
 **Legal:** the drafts of the terms, privacy, cookies, intellectual property (Paizo, OGL, licenses), community guidelines and account deletion documents live in the front (`content/legal/es/`, published at `/legal`). The research, sources and blockers before going public are in [`docs/legal.md`](docs/legal.md) (Spanish).
 
 - **The role is read from the database on every request**, not from the token. A deactivated user loses access even if their token is still valid.
@@ -271,7 +278,7 @@ The full report (database, headers, dependencies and threat matrix) is in [`docs
 | `ADMIN` | global | Create official content and manage users |
 | `USER` | global | Everything else |
 | `OWNER` | campaign | Edit the campaign, manage players, log XP and enable homebrew |
-| `PLAYER` | campaign | View the campaign and manage their own characters |
+| `PLAYER` | campaign | View the campaign, create and edit their own PCs, and write notes (personal, for the whole table, players only, or with the GM) |
 
 Homebrew content is visible only to its author and to members of a campaign where it is enabled. Anyone else gets a `404`.
 
@@ -329,7 +336,7 @@ Every error response uses the same body. `message` and `fieldErrors` come in the
 | `DELETE` | `/api/users/{id}` | 👑 |
 | `POST` | `/api/users/{id}/restore` (not for accounts deleted by their owner) | 👑 |
 
-**Account deletion.** Campaigns the user runs pass to the longest-standing player, or are archived if they have no players. Their homebrew is deleted, including from campaigns. Their characters stay as the GM's NPCs, and those in no campaign are soft-deleted. The user row is anonymized (`deleted-<id>@invalid`, `usuario-eliminado-<id>`), deactivated, and its Cloudinary photo is removed.
+**Account deletion.** Campaigns the user runs pass to the longest-standing player, or are archived if they have no players. Their homebrew is deleted, including from campaigns. Their characters stay as the GM's NPCs, and those in no campaign are soft-deleted. Their personal notes are deleted; the rest stay without an author. The user row is anonymized (`deleted-<id>@invalid`, `usuario-eliminado-<id>`), deactivated, and its Cloudinary photo is removed.
 
 </details>
 
@@ -342,6 +349,9 @@ Every error response uses the same body. `message` and `fieldErrors` come in the
 |---|---|---|
 | `POST` | `/api/campaigns` | 🔑 the creator becomes OWNER |
 | `GET` | `/api/campaigns` (filters `status`: `all`, `active` or `archived`; `name`) and `/api/campaigns/my` | 🔑 only campaigns the user belongs to |
+| `GET` | `/api/campaigns/recent?limit=` (1 to 20, 4 by default): the ones the user opened last, with `lastOpenedAt` | 🔑 |
+| `POST` | `/api/campaigns/{id}/opened`: records that the user opened it (204; also works when archived) | 👥 |
+| `GET` `PUT` `DELETE` | `/api/campaigns/{id}/encounter`: the initiative tracker's last combat (one per campaign). `GET` returns 204 if there is none; `PUT` replaces the combat and requires the `version` that was loaded (409 if another device changed it); `DELETE` is "start over". When the campaign is archived it is read-only | 🏰 |
 | `GET` | `/api/campaigns/{id}` | 👥 |
 | `PATCH` `DELETE` | `/api/campaigns/{id}` | 🏰 |
 | `POST` | `/api/campaigns/join` (`{ "code": "…" }`) | 🔑 |
@@ -353,6 +363,10 @@ Every error response uses the same body. `message` and `fieldErrors` come in the
 | `POST` | `/api/campaigns/{id}/transfer-owner` | 🏰 |
 | `GET` | `/api/campaigns/{id}/characters` | 👥 |
 | `DELETE` | `/api/campaigns/{id}/characters/{characterId}` | 🏰 |
+| `GET` | `/api/campaigns/{id}/characters/{characterId}`: the sheet as seen from the campaign (data, the attributes the requester can see, and permissions: `canEdit`, `viewerIsDm`, `readOnly`). A hidden NPC answers 404 to players | 👥 |
+| `PATCH` | `/api/campaigns/{id}/characters/{characterId}/visibility` `{visibleToPlayers}`: show or hide an NPC from players | 🏰 |
+| `POST` `PATCH` `DELETE` | `/api/campaigns/{id}/characters/{characterId}/attributes[/{attributeId}]`: attributes `{name, value, valueType: TEXT\|NUMBER\|BOOLEAN, displayOrder, dmOnly}`. Public ones belong to the character and show up in all its campaigns; `dmOnly` ones belong to this campaign and only the GM sees and edits them | whoever can edit the character; `dmOnly`: 🏰 |
+| `GET` `POST` `PATCH` `DELETE` | `/api/campaigns/{id}/characters/{characterId}/notes[/{noteId}]`: notes `{title, content, visibility}`. The list only has the ones the user can read (see below). Their author edits them; the GM can also delete the ones they read | 👥 |
 | `POST` | `/api/campaigns/{id}/image` (multipart `file`) | 🏰 |
 | `GET` | `/api/campaigns/{id}/homebrew` | 👥 |
 | `POST` `DELETE` | `/api/campaigns/{id}/homebrew/{spells\|feats\|rules}/{itemId}` | 🏰 |
@@ -365,6 +379,27 @@ Every error response uses the same body. `message` and `fieldErrors` come in the
 </details>
 
 <details>
+<summary><b>Dice rolls</b></summary>
+
+<br>
+
+The backend computes every roll with its own parser (no `eval`) and `SecureRandom`. Formula: dice and numbers with `+` or `-` (`1d20+5`, `2d6+1d4-1`), with optional `kh`/`kl` (`2d20kh1`, `4d6kl1`). Limits: 100 characters, 20 terms, 200 dice, 2 to 1000 sides. Every roll accepts named modifiers `{label, value}`. Details in `docs/reforma/04-etapa-4.md`.
+
+**Reform Stage 5 (integration):** the invite code (`joinCode`) is only sent to the GM; transferring an archived campaign returns `409`; an unsupported `Content-Type` returns `415`, an impossible `Accept` `406`, and a malformed upload, an unknown `sort` or a violated CHECK, `400` (previously `500`). The permission matrix, the upgrade-with-data test and the final report are in `docs/reforma/05-informe-final.md`.
+
+| Method | Path | Access |
+|---|---|---|
+| `POST` | `/api/dice/roll` `{formula, modifiers, label}`: with a session it saves a general roll (201); without one it only responds (200, `id` null). Per-IP limit (`RATE_LIMIT_DICE_PER_MINUTE`) | 🌐 |
+| `GET` `DELETE` | `/api/dice/rolls?limit&before`: my general history / clear it | 🔑 |
+| `POST` | `/api/campaigns/{id}/rolls` `{formula, modifiers, label, characterId?, visibility: PUBLIC\|SECRET, inCombat}`. A player only rolls public rolls and with their own PC; `SECRET` belongs to the game master | 👥 |
+| `POST` | `/api/campaigns/{id}/rolls/group` `{formula, label, attributeName?, visibility, inCombat, modifiers, targets[1..30]{characterId?\|name?, modifiers}}`: formula + each sheet's numeric attribute + modifiers for everyone and per target. `dmOnly` attributes only count in a secret roll | 🏰 |
+| `GET` | `/api/campaigns/{id}/rolls?limit&before&filter=all\|public\|secret\|mine` and `/rolls/{rollId}`. Secret rolls never reach a player (they're filtered in the query; by id they return 404) and hidden NPCs come back anonymous (`hiddenCharacter`) | 👥 (`secret`: 🏰) |
+
+With the campaign archived, the history can be read but nobody can roll (409).
+
+</details>
+
+<details>
 <summary><b>Characters</b></summary>
 
 <br>
@@ -373,8 +408,21 @@ Every error response uses the same body. `message` and `fieldErrors` come in the
 |---|---|---|
 | `POST` | `/api/characters` | 🔑 the owner comes from the token |
 | `GET` | `/api/characters` | 🔑 own characters only |
-| `GET` `PATCH` `DELETE` | `/api/characters/{id}` | owner, or OWNER of a campaign that contains it |
-| `POST` | `/api/characters/{id}/campaigns/{campaignId}` | campaign member who owns the character, or OWNER |
+| `GET` `PATCH` `DELETE` | `/api/characters/{id}` | creator or assigned player. The OWNER of a campaign that contains it can read it (even if archived) and edit it only while the campaign is active; they can't delete the whole character: they remove it from their campaign (`403` `error.character.deleteForbidden`) |
+| `POST` | `/api/characters/{id}/campaigns/{campaignId}` | campaign member who owns the character, or OWNER. Only the OWNER adds an NPC, and it starts hidden from players |
+| `POST` | `/api/characters/{id}/image` (multipart `file`): the character's image | whoever can edit it |
+
+Characters keep an optional sheet (race, class, level, affiliation, location, description, additional information and image) that applies in all their campaigns. A PC's player edits its sheet but doesn't reassign it or turn it into an NPC: that's up to whoever created it or the GM.
+
+**Note visibility** (a note belongs to a character within a campaign):
+
+| `visibility` | Written by | Read by |
+|---|---|---|
+| `DM_PRIVATE` | the GM | the GM only |
+| `SHARED` | anyone | the whole table |
+| `PERSONAL` | a player | its author only (not the GM) |
+| `PLAYERS` | a player | the players (not the GM) |
+| `PLAYER_DM` | anyone | the author, the GM and the character's player; not the other players. The GM can only use it if the character has a player in the campaign |
 
 </details>
 
@@ -462,7 +510,7 @@ The legacy routes `/api/magic/spells/{id}/campaigns/{campaignId}` and `/api/magi
 </details>
 
 <details>
-<summary><b>What changed from V45 to V52 (languages, session, constraints and terms)</b></summary>
+<summary><b>What changed from V45 to V57 (languages, session, constraints, terms, recents, combat, sheets, rolls and FKs)</b></summary>
 
 <br>
 
@@ -476,6 +524,11 @@ The legacy routes `/api/magic/spells/{id}/campaigns/{campaignId}` and `/api/magi
 | V50 | `users.token_version` (session revocation), `users.created_at` and `users.deleted_at` (account deletion) |
 | V51 | CHECK constraints: base initiative between -100 and 100, XP per session up to 10,000,000 and `token_version` ≥ 0 |
 | V52 | `users.terms_accepted_at` and `users.terms_version`: record of the acceptance of the Terms and the Privacy Policy at sign-up |
+| V53 | `campaign_members.last_opened_at` (nullable) and index `(user_id, last_opened_at)`: the dashboard's "recent campaigns". It belongs to the member: it doesn't touch `campaigns.updated_at` |
+| V54 | `campaign_encounters` (one per campaign, with `round_number` and `version` for concurrency control) and `campaign_encounter_combatants` (position, optional character, HP, initiative, turn and defeated, with range CHECKs). Stores each campaign's last combat; the campaign-less combat is not stored in the backend |
+| V55 | Sheet in `characters` (image, description, race, class, level 0–100, affiliation, location, additional information, `updated_at`), `campaign_characters.visible_to_players` (existing links stay visible; new NPCs start hidden), `character_attributes` (NULL `campaign_id` = the character's own; `dm_only` ones require a campaign) and `character_notes` (per campaign and character, with `visibility` and an author that becomes NULL on account deletion) |
+| V56 | `dice_rolls` (the operation: optional campaign, author that becomes NULL on account deletion, `kind` SINGLE/GROUP, `visibility` PERSONAL/PUBLIC/SECRET, situation, base formula, attribute and combat round; CHECK: no campaign ⇔ PERSONAL) and `dice_roll_results` (one result per target, with a copied name, full formula, total and JSON breakdown) |
+| V57 | The FKs `fk_ca_campaign`, `fk_cn_campaign` and `fk_dr_campaign` (from V55 and V56) go from `CASCADE` to `NO ACTION`, like the rest on the campaign side: campaigns are archived, and a manual `DELETE` must fail. It doesn't touch any rows |
 
 </details>
 

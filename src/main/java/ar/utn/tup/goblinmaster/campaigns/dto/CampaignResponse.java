@@ -16,5 +16,7 @@ public record CampaignResponse(
         Instant createdAt,
         Instant updatedAt,
         Instant deletedAt,
-        long membersCount
+        long membersCount,
+        /** Solo en GET /api/campaigns/recent: cuándo la abrió el usuario por última vez. */
+        Instant lastOpenedAt
 ) { }

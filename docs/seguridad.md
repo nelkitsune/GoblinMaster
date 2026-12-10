@@ -31,7 +31,7 @@ Navegador ──https──▶ Next.js (front, mismo origen) ──/api, /auth�
 
 ### 2.1 Claves foráneas y borrados
 
-Se revisaron las 31 FK del esquema (`information_schema`, base `goblinmaster` en V51).
+Se revisaron las 31 FK del esquema (`information_schema`, base `goblinmaster` en V51). La reforma (V53–V57) las llevó a **44**; el estado actualizado está en la sección 2.1.1.
 
 | Grupo | Regla actual | Evaluación |
 |---|---|---|
@@ -42,6 +42,20 @@ Se revisaron las 31 FK del esquema (`information_schema`, base `goblinmaster` en
 | `session_xp_log_participant.user_id` | `SET NULL` | Correcto: el registro histórico conserva el `display_name` |
 
 **Conclusión:** no hace falta cambiar ninguna regla de borrado. El hallazgo D2 del informe queda cerrado sin migración.
+
+#### 2.1.1 Actualización de la reforma (Etapa 5, V57)
+
+Con V57 aplicada hay 44 FK: 21 `NO ACTION`, 16 `CASCADE`, 6 `SET NULL` y 1 `RESTRICT`.
+
+| Tablas nuevas (V53–V56) | Regla | Por qué |
+|---|---|---|
+| `campaign_encounters.campaign_id`, `character_attributes.campaign_id`, `character_notes.campaign_id`, `dice_rolls.campaign_id` | `NO ACTION` | Lado de la campaña: las campañas se archivan. V55 y V56 las habían creado en `CASCADE`; **V57** las alinea sin tocar datos |
+| `character_attributes.character_id`, `character_notes.character_id` | `CASCADE` | La baja de un personaje es lógica (`deleted_at`); el `CASCADE` solo actúa si alguien lo borra por SQL, y entonces sus atributos y notas no tienen sentido solos |
+| `campaign_encounter_combatants.encounter_id`, `dice_roll_results.roll_id` | `CASCADE` | Son partes del combate y de la tirada |
+| `campaign_encounter_combatants.character_id`, `dice_roll_results.character_id` | `SET NULL` | El combatiente y el resultado conservan el nombre; se pierde solo el vínculo |
+| Autores (`character_notes.author_user_id`, `dice_rolls.created_by_user_id`, `campaign_encounters.updated_by_user_id`) | `SET NULL` | Como en la baja de cuenta: el contenido queda sin autor |
+
+**Pendiente, no cambiado:** `campaign_rules.campaign_id` (V25) y `session_xp_log.campaign_id` (V26) siguen en `CASCADE` del lado de la campaña. Son anteriores a la reforma y quedaron fuera de V57; alinearlas pide una migración más (ver `docs/reforma/05-informe-final.md`).
 
 ### 2.2 Restricciones (V51)
 
@@ -211,8 +225,8 @@ Probabilidad e impacto se estiman después de las defensas: **A** alta · **M** 
 
 | Prioridad | Pendiente | Responsable |
 |---|---|---|
-| **Bloqueante** | Rotar `JWT_SECRET` y las credenciales de Cloudinary, y limpiar el historial de git (S2 / T14) | Usuario |
-| **Bloqueante** | HTTPS, `AUTH_COOKIE_SECURE=true`, `CORS_ALLOWED_ORIGINS` con el dominio real y MySQL con SSL en producción | Fase 8 |
+| **Bloqueante** | Rotar las credenciales de Cloudinary y borrar la key vieja. `JWT_SECRET` y la contraseña de la base ya se rotaron (2026-12-05); limpiar el historial de git queda opcional (S2 / T14) | Usuario |
+| ✅ Hecho (Fase 8) | HTTPS, cookies `Secure`, `CORS_ALLOWED_ORIGINS` con el dominio real y MySQL con TLS en producción (`deploy/`, `application-prod.properties`) | Fase 8 |
 | Importante | Límite general de peticiones por IP en el proxy (Caddy o Nginx) | Fase 8 |
 | ✅ Hecho (Fase 6) | Limitar `GET /api/magic/spells`: parámetro `limit` y `X-Total-Count` | Fase 6 |
 | Recomendado | Verificación de email al registrarse, que cierra S8 | Futuro |

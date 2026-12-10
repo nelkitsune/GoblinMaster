@@ -58,14 +58,14 @@ public class CampaignService {
                 .build();
         Campaign saved = campaigns.save(c);
         members.save(CampaignMember.builder().campaign(saved).user(owner).role(CampaignRole.OWNER).build());
-        return toDto(saved, 1);
+        return toDto(saved, 1, null, owner.getId());
     }
 
     @Transactional(readOnly = true)
     public CampaignResponse getOne(Long id, Authentication auth) {
         access.ensureMember(id, auth);
         Campaign c = access.requireCampaign(id);
-        return toDto(c, members.countByCampaignId(id));
+        return toDto(c, members.countByCampaignId(id), null, userService.requireActive(auth).getId());
     }
 
     @Transactional(readOnly = true)
@@ -79,7 +79,34 @@ public class CampaignService {
         };
         String nameFilter = (name == null || name.isBlank()) ? null : name.trim();
         return campaigns.findUserCampaignsWithFilters(user.getId(), active, nameFilter).stream()
-                .map(row -> toDto(row.getCampaign(), row.getMembersCount()))
+                .map(row -> toDto(row.getCampaign(), row.getMembersCount(), null, user.getId()))
+                .toList();
+    }
+
+    public static final int RECENT_DEFAULT = 4;
+    public static final int RECENT_MAX = 20;
+
+    /**
+     * Registra que el usuario abrió la campaña. Vale también para archivadas: es un dato personal
+     * del miembro, no modifica la campaña.
+     */
+    @Transactional
+    public void markOpened(Long id, Authentication auth) {
+        access.ensureMember(id, auth);
+        User user = userService.requireActive(auth);
+        members.touchLastOpened(id, user.getId(), Instant.now());
+    }
+
+    /** Últimas campañas que abrió el usuario (acceso rápido del dashboard). */
+    @Transactional(readOnly = true)
+    public List<CampaignResponse> listRecent(Integer limit, Authentication auth) {
+        int size = limit == null ? RECENT_DEFAULT : limit;
+        if (size < 1 || size > RECENT_MAX) {
+            throw new BadRequestException(Messages.t("error.campaign.invalidLimit", RECENT_MAX));
+        }
+        User user = userService.requireActive(auth);
+        return campaigns.findRecentForUser(user.getId(), org.springframework.data.domain.PageRequest.of(0, size)).stream()
+                .map(row -> toDto(row.getCampaign(), row.getMembersCount(), row.getLastOpenedAt(), user.getId()))
                 .toList();
     }
 
@@ -101,7 +128,7 @@ public class CampaignService {
             c.setDeletedAt(req.active() ? null : (c.getDeletedAt() != null ? c.getDeletedAt() : Instant.now()));
         }
         Campaign saved = campaigns.save(c);
-        return toDto(saved, members.countByCampaignId(id));
+        return toDto(saved, members.countByCampaignId(id), null, saved.getOwner().getId());
     }
 
     /** Archiva la campaña (borrado lógico): los datos se conservan. */
@@ -162,7 +189,8 @@ public class CampaignService {
         access.ensureOwnerOfActive(campaignId, auth);
         Campaign c = access.requireCampaign(campaignId);
         c.setJoinCode(generateJoinCode());
-        return toDto(campaigns.save(c), members.countByCampaignId(campaignId));
+        Campaign saved = campaigns.save(c);
+        return toDto(saved, members.countByCampaignId(campaignId), null, saved.getOwner().getId());
     }
 
     @Transactional
@@ -184,7 +212,8 @@ public class CampaignService {
      */
     @Transactional
     public void transferOwnership(Long campaignId, Long toUserId, Authentication auth) {
-        access.ensureOwner(campaignId, auth);
+        // Como el resto de las escrituras: una campaña archivada es de solo lectura.
+        access.ensureOwnerOfActive(campaignId, auth);
         User current = userService.requireActive(auth);
         if (current.getId().equals(toUserId)) {
             throw new BadRequestException(Messages.t("error.campaign.alreadyOwner"));
@@ -221,7 +250,7 @@ public class CampaignService {
             throw new ConflictException(Messages.t("error.campaign.alreadyJoined"));
         }
         members.save(CampaignMember.builder().campaign(campaign).user(user).role(CampaignRole.PLAYER).build());
-        return toDto(campaign, members.countByCampaignId(campaign.getId()));
+        return toDto(campaign, members.countByCampaignId(campaign.getId()), null, user.getId());
     }
 
     // ---------- Personajes de la campaña ----------
@@ -229,17 +258,29 @@ public class CampaignService {
     @Transactional(readOnly = true)
     public List<CampaignCharacterResponse> listCampaignCharacters(Long campaignId, Authentication auth) {
         access.ensureMember(campaignId, auth);
+        // Los jugadores ven los PJ y solo los PNJ que el director marcó visibles.
+        boolean dm = access.isOwner(campaignId, auth.getName());
         return campaignCharacters.findAllByCampaignId(campaignId).stream()
                 .filter(cc -> cc.getDeletedAt() == null)
-                .map(cc -> new CampaignCharacterResponse(
-                        cc.getId(),
-                        campaignId,
-                        cc.getCharacter().getId(),
-                        cc.getCharacter().getName(),
-                        Boolean.TRUE.equals(cc.getCharacter().getIsNpc()),
-                        cc.getCharacter().getDeletedAt(),
-                        cc.getCharacter().getDeletedAt() != null
-                ))
+                .filter(cc -> dm || !Boolean.TRUE.equals(cc.getCharacter().getIsNpc()) || cc.isVisibleToPlayers())
+                .map(cc -> {
+                    var ch = cc.getCharacter();
+                    return new CampaignCharacterResponse(
+                            cc.getId(),
+                            campaignId,
+                            ch.getId(),
+                            ch.getName(),
+                            Boolean.TRUE.equals(ch.getIsNpc()),
+                            ch.getDeletedAt(),
+                            ch.getDeletedAt() != null,
+                            ch.getUser() != null ? ch.getUser().getId() : null,
+                            ch.getUser() != null ? ch.getUser().getUsername() : null,
+                            ch.getImageUrl(),
+                            ch.getRace(),
+                            ch.getCharacterClass(),
+                            ch.getLevel(),
+                            cc.isVisibleToPlayers());
+                })
                 .toList();
     }
 
@@ -274,7 +315,12 @@ public class CampaignService {
         throw new IllegalStateException(Messages.t("error.campaign.codeGeneration"));
     }
 
-    private CampaignResponse toDto(Campaign c, long membersCount) {
+    /**
+     * {@code viewerId}: quien pide. El código de invitación solo se le manda al director: un
+     * jugador no tiene por qué poder invitar a otros (la interfaz tampoco se lo muestra).
+     */
+    private CampaignResponse toDto(Campaign c, long membersCount, Instant lastOpenedAt, Long viewerId) {
+        boolean owner = c.getOwner() != null && c.getOwner().getId().equals(viewerId);
         return new CampaignResponse(
                 c.getId(),
                 c.getName(),
@@ -284,11 +330,12 @@ public class CampaignService {
                 c.getSystem(),
                 c.getSetting(),
                 c.getImageUrl(),
-                c.getJoinCode(),
+                owner ? c.getJoinCode() : null,
                 c.getCreatedAt(),
                 c.getUpdatedAt(),
                 c.getDeletedAt(),
-                membersCount
+                membersCount,
+                lastOpenedAt
         );
     }
 }

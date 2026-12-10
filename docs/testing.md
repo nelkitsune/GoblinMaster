@@ -97,6 +97,47 @@
 | CA-13 | Id inexistente | I | 404 |
 | CA-14 | Un jugador deja la campaña; el director no puede | I | 204 / 400 |
 | CA-15 | Regenerar el código de invitación | I | Solo el OWNER; el código anterior deja de valer |
+| RC-01 | Últimas campañas usadas (`POST /{id}/opened`, `GET /recent`): orden por apertura, `limit`, `lastOpenedAt` y `membersCount` | I | De la más reciente a la más vieja |
+| RC-02 | Marcar como abierta siendo OTHER, ANON o con un id inexistente; `/recent` como ANON | I | 403 / 401 / 404, y no se escribe nada |
+| RC-03 | Cada usuario ve solo sus aperturas | I | Lista propia |
+| RC-04 | `limit` fuera de 1–20 | I | 400 |
+| RC-05 | Después de dejar la campaña ya no aparece en las recientes | I | Lista vacía |
+| RC-06 | Abrir no cambia `campaigns.updated_at` y vale con campañas archivadas | I | 204; `updated_at` igual |
+| EN-01 | Combate de la campaña (`/api/campaigns/{id}/encounter`, V54): el director lo guarda y lo recupera con ronda, orden, turno, PG negativos, derribado y tipo; sin combate da 204 | I | 200 / 204 |
+| EN-02 | Jugador, OTHER y ANON no lo leen, no lo guardan ni lo borran; la respuesta no filtra nombres; id inexistente | I | 403 / 401 / 404 |
+| EN-03 | Un dispositivo con una versión vieja (o que cree que no había combate) no pisa los cambios de otro | I | 409; queda lo guardado |
+| EN-04 | "Empezar de cero" lo borra; una versión anterior no lo resucita; hay un solo combate por campaña | I | 204 / 409; 1 fila |
+| EN-05 | Campaña archivada: se lee, pero no se guarda ni se borra | I | 200 / 409 |
+| EN-06 | Validaciones: nombre vacío, ronda 0, iniciativa fuera de rango, tipo inválido, dos con el turno, más de 100 combatientes, personaje de otra campaña | I | 400; no se guarda nada |
+| EN-07 | Un personaje de la campaña queda vinculado por `characterId` | I | 200 |
+| EN-08 | Etapa 5: dos guardados simultáneos con la misma versión (lectura con `SELECT … FOR UPDATE`) | I | Uno 200 y el otro 409; versión +1, sin mezclar combatientes |
+| CS-01 | Ficha (V55): los datos nuevos se guardan y se leen desde la campaña; un jugador crea su propio PJ (y un segundo); otro jugador no lo edita; nivel fuera de rango | I | 200 / 404 / 400 |
+| CS-02 | Los PNJ entran ocultos: no aparecen en la lista del jugador y su ficha y sus notas dan 404; solo el director cambia la visibilidad | I | 404 / 403 / 204 |
+| CS-03 | Atributos: validación y normalización por tipo; un jugador no crea secretos ni toca atributos ajenos; los secretos no llegan al jugador (ni en el JSON) ni a otra campaña, donde sí aparecen los públicos | I | 201 / 400 / 403 / 404 |
+| CS-04 | Notas: cada una de las cinco visibilidades la lee exactamente quien corresponde (director, jugador del PJ y otro jugador) | I | Listas exactas por rol |
+| CS-05 | Notas: visibilidades prohibidas por rol, `PLAYER_DM` en un PNJ, título vacío; solo el autor edita; el director borra las que lee y no ve las demás; un ajeno no entra | I | 400 / 403 / 404 / 204 |
+| CS-06 | Campaña archivada: la ficha y las notas se leen (`readOnly`), pero no se escriben notas, atributos ni visibilidad | I | 200 / 409 |
+| CS-07 | Baja de cuenta: las notas personales se borran y las demás quedan sin autor | I | 0 filas; autor nulo |
+| CS-08 | Un jugador no suma un PNJ a la campaña ni reasigna su PJ (o lo vuelve PNJ); el director sí lo reasigna | I | 403 / 200 |
+| CS-U1 | `normalizeValue`: números (con coma decimal), sí/no y texto; rechaza valores que no coinciden con el tipo | U | Valor normalizado / 400 |
+| DE-01..02 | Motor de dados (Etapa 4): el parser acepta las formas válidas (espacios, `d20`, `d%`, `kh`/`kl`, signo inicial) y arma los términos | U | Forma normalizada |
+| DE-03 | El parser rechaza lo que no es su gramática: `1d20;DROP TABLE users`, `Math.random()`, `2**3`, `${jndi:…}`, `<script>`, dígitos no ASCII, saltos de línea, `*`, `/`, paréntesis, `!`, `r` | U | `DiceFormulaException` |
+| DE-04 | Topes: dados por término y en total, caras, `kh`/`kl`, constantes, largo, términos y números enormes | U | El código de error de cada tope |
+| DE-05..07 | Tirador: suma y desglose con modificadores con nombre, `kh`/`kl` con empates, términos negativos, valores en rango, todas las caras y determinismo con semilla | U | Totales exactos |
+| DE-08 | Topes de los modificadores (valor y cantidad) | U | `DiceFormulaException` |
+| DR-01 | `POST /api/dice/roll` sin sesión: calcula y no guarda; el historial general pide sesión | I | 200 con `id` null; 401 |
+| DR-02 | Fórmulas y modificadores inválidos desde la API | I | 400 con mensaje y posición |
+| DR-03 | El historial general es de cada usuario; `limit`; vaciarlo no toca el de otro | I | Lista propia; 400 con `limit=51`; 204 |
+| DR-04 | Una tirada pública con el PJ propio la ve toda la mesa, con autor | I | 200 |
+| DR-05 | **Secretas:** el jugador no las recibe en la lista ni por id; `filter=secret` le está prohibido; el JSON crudo no tiene la etiqueta, la fórmula ni `SECRET`. El director las ve | I | 404 / 403; ausentes |
+| DR-06 | Un jugador no tira `SECRET`, ni `PERSONAL` en campaña, ni con el PJ de otro, ni con un PNJ, ni grupales; el director tira con cualquiera | I | 403 / 400 |
+| DR-07 | Grupal: fórmula + atributo (sin distinguir mayúsculas) + modificadores para todos y por objetivo; `attributeMissing`; nombres libres; sin objetivos | I | Fórmulas y totales exactos; 400 |
+| DR-08 | Un atributo `dmOnly` solo se usa en una tirada secreta | I | Pública sin el valor |
+| DR-09 | Un PNJ oculto sale anónimo para los jugadores (también en el JSON crudo) y con nombre cuando el director lo muestra | I | `hiddenCharacter: true` |
+| DR-10 | `inCombat` guarda la ronda del combate de la campaña, si hay uno | I | `encounterRound` |
+| DR-11 | Paginación con `before`; OTHER 403, ANON 401, campaña archivada 409 (el historial se sigue leyendo) | I | Según el caso |
+| DR-12 | Límite de tiradas por IP y su ventana de un minuto | U | 429 al pasarse; libre después |
+| DR-13 | Baja de cuenta: se borran las tiradas generales y las de campaña quedan sin autor | I | 0 filas; `authorId` nulo |
 
 ### 2.4 Personajes y experiencia
 
@@ -141,15 +182,38 @@
 | ER-03 | Tipo de parámetro inválido (`/campaigns/abc`) | I | 400 |
 | ER-04 | Error inesperado | I | 500 genérico, sin *stack trace* |
 | ER-05 | Mensajes en inglés con `Accept-Language: en` | I | Sí |
+| ER-06 | Etapa 5: `Content-Type` no soportado y `Accept` imposible | I | 415 con mensaje / 406 |
+| ER-07 | Subidas (campaña, avatar, personaje) con JSON en lugar de multipart, o multipart sin el campo `file` | I | 415 / 400, nunca 500 |
+| ER-08 | `/xp-logs?sort=` por una propiedad inexistente | I | 400 |
+| ER-09 | Un CHECK violado (MySQL 3819) que llega al manejador; otro error de datos | U | 400 / 500 genérico |
 
 ### 2.7 Base de datos
 
 | ID | Caso | Tipo | Esperado |
 |---|---|:-:|---|
-| DB-01 | Instalación limpia: todas las migraciones (hoy V1–V51) sobre una base vacía y `validate` OK | I | ✅ **Pasa** (`GoblinMasterApplicationIT`) |
+| DB-01 | Instalación limpia: todas las migraciones (hoy V1–V57) sobre una base vacía y `validate` OK | I | ✅ **Pasa** (`GoblinMasterApplicationIT`) |
 | DB-02 | Restricciones: un solo OWNER por campaña, `user_code` único, nivel de conjuro entre 0 y 9 | I | La base rechaza el dato |
 | DB-03 | Borrar un conjuro o una dote borra en cascada sus traducciones y niveles | I | Sí |
 | DB-04 | Restricciones de V51 insertando por JDBC, sin pasar por la API: iniciativa base fuera de -100..100, XP de sesión mayor a 10.000.000, `token_version` negativo | I | La base rechaza el dato (error 3819 de MySQL) |
+| MG-01 | Etapa 5: actualizar una base **con datos** de V52 (antes de la reforma) a la última versión: usuarios (uno ADMIN), campaña activa y archivada, PJ y PNJ (uno dado de baja), XP con participante, conjuro, dote y regla caseros habilitados | I | Todas las filas y columnas previas quedan idénticas |
+| MG-02 | Las columnas y tablas nuevas arrancan sin cambiar el comportamiento: vínculos visibles para los jugadores, `last_opened_at` y la ficha en NULL, tablas nuevas vacías | I | Sí |
+| MG-03 | El esquema actualizado es igual al de una base creada desde cero: columnas, tipos, nulabilidad, valores por defecto, índices, FK con su regla de borrado y CHECK | I | Idéntico (`information_schema`) |
+
+### 2.7.1 Matriz de permisos (Etapa 5 de la reforma, punto 5.4)
+
+Todo se comprueba contra la API, en `security/PermissionMatrixIT`.
+
+| ID | Caso | Tipo | Esperado |
+|---|---|:-:|---|
+| PM-01 | Un jugador no recibe las notas `DM_PRIVATE` ni las `PLAYER_DM` de otro jugador (ni en el JSON crudo), y no edita ni borra notas ajenas | I | Ausentes; 403/404 |
+| PM-02 | Un jugador no consulta tiradas secretas: lista, por id, `filter=secret`, `filter=mine` | I | Ausentes / 404 / 403 / vacía |
+| PM-03 | Un jugador no lee, edita, da de baja, cambia la imagen ni toca atributos o visibilidad de un PJ ajeno o de un PNJ (aunque esté visible) | I | 404 / 403 |
+| PM-04 | Un usuario ajeno recibe 403 o 404 en **33** endpoints de la campaña (campaña, miembros, código, transferencia, personajes, ficha, atributos, notas, combate, XP, contenido casero, tiradas, vincular personaje); nada cambia | I | 403/404 en todos |
+| PM-05 | Director de A sobre la campaña B: 403. Edita un PJ de su campaña activa, no lo da de baja entero; con la campaña archivada lo lee pero no lo edita. El jugador sí lo da de baja | I | 403 / 200 / 403 / 404 / 409 / 204 |
+| PM-06 | Un ADMIN no entra a campañas de las que no es miembro (no hay acceso administrativo a campañas) | I | 403 |
+| PM-07 | Parámetros de URL: nota, atributo secreto y tirada de A pedidos con la ruta de B; personaje que no está en la campaña; tiradas con un `characterId` de otra campaña; ids inventados | I | 404 / 400 |
+| PM-08 | El código de invitación solo le llega al director (`/{id}`, `/`, `/my`, `/recent` y la respuesta de `join`); una campaña archivada no se transfiere | I | Ausente para el jugador; 409 |
+| PM-09 | Endpoints sin cobertura previa: lista de personajes, `GET`/`DELETE /api/characters/{id}`, `/campaigns/my`, `xp-logs/by-participant`, alta y baja de conjuros y dotes caseros en la campaña (solo el director) | I | 200 / 204 / 403 |
 
 ### 2.8 Cabeceras de seguridad y CORS
 
@@ -187,6 +251,17 @@ Los casos SH-01, SH-02, SH-07 y SH-08 (CSP del front) están en `globinMasterFro
 | 2026-12-05 (Fase 7) | `./mvnw verify` | ✅ **37 unitarios + 74 de integración, 0 fallos** (AU-14, V52 aplicada sobre la base vacía) |
 | 2026-12-05 (Fase 8) | `./mvnw verify` | ✅ **37 unitarios + 77 de integración, 0 fallos** (PR-01..03, con Actuator) |
 | 2026-12-05 (Fase 8) | Compose de producción en local (PR-04) | ✅ Todas las comprobaciones de `docs/despliegue.md` §12 |
+| 2026-12-05 (Fase 9, final) | `./mvnw verify` | ✅ **37 unitarios + 77 de integración, 0 fallos**; combinado 80,6 % de líneas y 63,9 % de ramas. Informe: [`auditoria/informe-final.md`](auditoria/informe-final.md) |
+| 2026-12-08 (Reforma, Etapa 1) | `./mvnw verify` | ✅ **37 unitarios + 84 de integración, 0 fallos** (`CampaignRecentIT` RC-01..06 y PF-02 de recientes; V53 sobre la base vacía); combinado 80,7 % de líneas y 64,2 % de ramas |
+| 2026-12-08 (Reforma, Etapa 1) | V53 sobre la base de desarrollo (`goblinmaster`, con datos) | ✅ Migró en 0,12 s; Hibernate validó el esquema; smoke con curl de `/opened` (204), `/recent` (lista con `lastOpenedAt`), `limit=0` (400) y anónimo (401) |
+| 2026-12-08 (Reforma, Etapa 2) | `./mvnw verify` | ✅ **37 unitarios + 91 de integración, 0 fallos** (`EncounterIT` EN-01..07; V54 sobre la base vacía); combinado 81,5 % de líneas y 64,8 % de ramas |
+| 2026-12-08 (Reforma, Etapa 3) | `./mvnw verify` | ✅ **39 unitarios + 99 de integración, 0 fallos** (`CharacterSheetIT` CS-01..08, `AttributeValueTest` CS-U1; V55 sobre la base vacía); combinado 83,0 % de líneas y 69,1 % de ramas |
+| 2026-12-08 (Reforma, Etapa 3) | V55 sobre la base de desarrollo (`goblinmaster`, con datos) | ✅ Esquema en versión 55 y validado por Hibernate; ficha, atributos y notas probados desde el navegador |
+| 2026-12-08 (Reforma, Etapa 4) | `./mvnw verify` | ✅ **104 casos unitarios (49 métodos; cada caso parametrizado cuenta) + 111 de integración, 0 fallos** (`DiceFormulaParserTest`, `DiceRollerTest`, `DiceRateLimiterTest`, `DiceRollIT` DR-01..13; V56 sobre la base vacía); combinado 85,0 % de líneas y 74,3 % de ramas |
+| 2026-12-08 (Reforma, Etapa 4) | V56 sobre la base de desarrollo (`goblinmaster`, con datos) | ✅ Esquema en versión 56 y validado por Hibernate al arrancar |
+| 2026-12-08 (Reforma, Etapa 5) | `./mvnw verify` | ✅ **105 casos unitarios + 125 de integración, 0 fallos** (`PermissionMatrixIT` PM-01..09, `ErrorHandlingIT` ER-06..08, `GlobalExceptionHandlerTest` ER-09, `MigrationUpgradeIT` MG-01..03, EN-08; V57 sobre la base vacía); combinado 87,7 % de líneas y 75,7 % de ramas |
+| 2026-12-08 (Reforma, Etapa 5) | V57 sobre `goblinmaster` y `gm_test`, y MySQL 8.4.13 temporal | ✅ Conteos iguales antes y después en desarrollo; `gm_test` sin pérdidas; 8.4: 55 migraciones, validación y smoke. Huérfanos: 0 en 9 chequeos. Detalle en `reforma/05-informe-final.md` |
+| 2026-12-08 (Reforma, Etapa 2) | V54 sobre la base de desarrollo (`goblinmaster`, con datos) | ✅ Esquema en versión 54 y validado por Hibernate; probado desde el navegador: guardar, leer desde otro navegador, "Empezar de cero" y 409 con una versión vieja |
 
 | Clase | Tipo | Tests | Casos |
 |---|:-:|:-:|---|
@@ -205,6 +280,18 @@ Los casos SH-01, SH-02, SH-07 y SH-08 (CSP del front) están en `globinMasterFro
 | `ContentIT` | I | 16 | CO-01..14, CO-07b, CO-09b, DB-02, DB-03 |
 | `QueryCountIT` | I | 2 | PF-02 |
 | `ProductionConfigIT` | I | 3 | PR-01..03 |
+| `CampaignRecentIT` | I | 6 | RC-01..06 (Etapa 1 de la reforma) |
+| `EncounterIT` | I | 8 | EN-01..08 (Etapas 2 y 5 de la reforma) |
+| `CharacterSheetIT` | I | 8 | CS-01..08 (Etapa 3 de la reforma) |
+| `AttributeValueTest` | U | 2 | CS-U1 (Etapa 3 de la reforma) |
+| `DiceFormulaParserTest` | U | 61 | DE-01..04 (Etapa 4 de la reforma; casos parametrizados) |
+| `DiceRollerTest` | U | 4 | DE-05..08 |
+| `DiceRateLimiterTest` | U | 1 | DR-12 |
+| `DiceRollIT` | I | 12 | DR-01..11, DR-13 |
+| `PermissionMatrixIT` | I | 9 | PM-01..09 (Etapa 5 de la reforma) |
+| `ErrorHandlingIT` | I | 3 | ER-06..08 |
+| `GlobalExceptionHandlerTest` | U | 1 | ER-09 |
+| `MigrationUpgradeIT` | I | 1 | MG-01..03 |
 
 Las cantidades son las de la Fase 8.
 
@@ -219,6 +306,12 @@ Las cantidades son las de la Fase 8.
 Fase 7: solo unitarios 13,5 % de líneas y 18,1 % de ramas; solo integración 78,4 % y 54,8 %; **combinado 80,5 % y 64,1 %**.
 
 Fase 8: solo unitarios 13,5 % de líneas y 18,0 % de ramas; solo integración 78,5 % y 54,6 %; **combinado 80,6 % y 63,9 %**.
+
+Reforma, Etapa 2: solo unitarios 12,8 % de líneas y 17,4 % de ramas; **combinado 81,5 % y 64,8 %**.
+
+Reforma, Etapa 3: solo unitarios 13,2 % de líneas y 15,4 % de ramas; solo integración 81,2 % y 61,8 %; **combinado 83,0 % y 69,1 %**.
+
+Reforma, Etapa 4: solo unitarios 17,1 % de líneas y 23,4 % de ramas; solo integración 82,6 % y 64,3 %; **combinado 85,0 % y 74,3 %**. El paquete `dice`: 97,9 % y 93,6 %.
 
 ### 3.3 Fallos reales encontrados
 

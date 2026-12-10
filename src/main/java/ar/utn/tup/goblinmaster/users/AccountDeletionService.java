@@ -75,6 +75,12 @@ public class AccountDeletionService {
                 UPDATE characters ch SET ch.deleted_at = COALESCE(ch.deleted_at, ?)
                 WHERE ch.created_by_user_id = ?
                   AND NOT EXISTS (SELECT 1 FROM campaign_characters cc WHERE cc.character_id = ch.id)""", now, id);
+        // Notas de personajes: las personales solo las leía él y se borran; las demás quedan sin autor.
+        jdbc.update("DELETE FROM character_notes WHERE author_user_id = ? AND visibility = 'PERSONAL'", id);
+        jdbc.update("UPDATE character_notes SET author_user_id = NULL WHERE author_user_id = ?", id);
+        // Tiradas: las generales solo las veía él y se borran; las de campaña quedan sin autor.
+        jdbc.update("DELETE FROM dice_rolls WHERE created_by_user_id = ? AND campaign_id IS NULL", id);
+        jdbc.update("UPDATE dice_rolls SET created_by_user_id = NULL WHERE created_by_user_id = ?", id);
         deleteHomebrew(id);
 
         String avatar = u.getAvatarPublicId();

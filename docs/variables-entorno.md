@@ -23,6 +23,7 @@ Referencia de todas las variables del proyecto (Fase 8, 2026-12-05). Ninguna se 
 | `RATE_LIMIT_LOGIN_PER_IP` | | | `30` | Inicios de sesión por IP cada 10 min |
 | `RATE_LIMIT_LOGIN_FAILURES_PER_EMAIL` | | | `5` | Intentos fallidos por email cada 15 min |
 | `RATE_LIMIT_REGISTER_PER_IP` | | | `10` | Registros por IP por hora |
+| `RATE_LIMIT_DICE_PER_MINUTE` | | | `120` | Tiradas de dados por IP por minuto (la tirada general es pública) |
 | `SERVER_PORT` | | | `8080` | Puerto del backend |
 | `JPA_SHOW_SQL` | | | `false` | Muestra el SQL en el log (solo desarrollo; en `prod` siempre `false`) |
 | `JAVA_TOOL_OPTIONS` | | | vacío | Opciones de la JVM, por ejemplo `-XX:MaxRAMPercentage=60` |

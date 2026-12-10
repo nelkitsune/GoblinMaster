@@ -6,6 +6,13 @@ public record CharacterResponse(
         String name,
         Integer maxHp,
         Integer baseInitiative,
-        Boolean isNpc
+        Boolean isNpc,
+        String imageUrl,
+        String description,
+        String race,
+        String characterClass,
+        Integer level,
+        String affiliation,
+        String location,
+        String extraInfo
 ) {}
-

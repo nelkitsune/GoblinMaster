@@ -37,6 +37,19 @@ public class CampaignController {
         return service.listUserCampaignsFiltered("all", null, auth);
     }
 
+    /** Últimas campañas que abrió el usuario. limit: 1 a 20 (4 por defecto). */
+    @GetMapping("/recent")
+    public List<CampaignResponse> recent(Authentication auth, @RequestParam(required = false) Integer limit) {
+        return service.listRecent(limit, auth);
+    }
+
+    /** Registra que el usuario abrió la campaña (para "últimas usadas"). */
+    @PostMapping("/{id}/opened")
+    public ResponseEntity<Void> opened(@PathVariable Long id, Authentication auth) {
+        service.markOpened(id, auth);
+        return ResponseEntity.noContent().build();
+    }
+
     @GetMapping("/{id}")
     public CampaignResponse getOne(@PathVariable Long id, Authentication auth) {
         return service.getOne(id, auth);
