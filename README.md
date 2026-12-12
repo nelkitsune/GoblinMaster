@@ -102,7 +102,7 @@ docker compose up -d
 | `RATE_LIMIT_LOGIN_FAILURES_PER_EMAIL` | | Logins fallidos por email cada 15 minutos | `5` |
 | `RATE_LIMIT_REGISTER_PER_IP` | | Registros por IP por hora | `10` |
 | `RATE_LIMIT_DICE_PER_MINUTE` | | Tiradas de dados por IP por minuto | `120` |
-| `LEGAL_TERMS_VERSION` | | Versión de los Términos y la Política de privacidad que se guarda al registrarse. Tiene que coincidir con la fecha de `content/legal/es/` del front | `2026-12-05` |
+| `LEGAL_TERMS_VERSION` | | Versión de los Términos y la Política de privacidad que se guarda al registrarse. Tiene que coincidir con la fecha de `content/legal/es/` del front | `2026-12-10` |
 
 ✅ obligatoria · 🖼️ solo para subir imágenes
 
@@ -141,7 +141,7 @@ Los tests de integración levantan un MySQL 8.0 vacío con Testcontainers y apli
 
 ## 🚢 Producción
 
-> Todavía no se desplegó. Antes de publicar hay que resolver los bloqueantes legales de [`docs/legal.md`](docs/legal.md).
+> Todavía no se desplegó. Antes de publicar hay que completar los documentos legales y hacerlos revisar.
 
 - **Imagen:** `Dockerfile` multi-stage (compila con JDK 21, corre con JRE 21 y un usuario sin privilegios).
 - **Perfil `prod`** (`SPRING_PROFILES_ACTIVE=prod`, `application-prod.properties`):
@@ -152,6 +152,7 @@ Los tests de integración levantan un MySQL 8.0 vacío con Testcontainers y apli
 - **Despliegue de ejemplo** en `deploy/`: `docker-compose.prod.yml` con Caddy (HTTPS automático), front, backend y MySQL con TLS obligatorio; `backup.sh` y `restore.sh` para las copias.
 - **Tiempo real de la tesorería (SSE):** el stream responde `Cache-Control: no-transform` y `X-Accel-Buffering: no`, para que ningún proxy lo comprima ni retenga los eventos. Las conexiones viven en memoria: corré una sola instancia del backend (o agregá un canal compartido).
 - **Importar el contenido oficial en producción:** `docker compose run --rm api --import-official --exit-after-import`.
+- **Anuncios (Google AdSense):** el front ya está preparado y apagado. Se activan con `ADSENSE_CLIENT` y los IDs de bloque en `deploy/.env.production`, recompilando la imagen web.
 
 Guía completa (HTTPS, secretos, migraciones, actualización, rollback, monitoreo, logs y copias): [`docs/despliegue.md`](docs/despliegue.md). Todas las variables: [`docs/variables-entorno.md`](docs/variables-entorno.md).
 
@@ -233,7 +234,7 @@ La API responde en **español o inglés**. El idioma se resuelve en cada petici�
 
 <br>
 
-El contenido oficial sale de dos proyectos de Foundry VTT: el **sistema PF1** (texto en inglés) y el módulo **pf1e-es** (traducción al español). Los dos usan GPLv3, y el texto del juego es OGL; los créditos están en `src/main/resources/seed/ATTRIBUTION.md`.
+El contenido oficial sale de dos proyectos de Foundry VTT: el **sistema PF1** (texto en inglés) y el módulo **pf1e-es** (traducción al español). Los dos usan GPLv3, y el texto del juego es OGL; los créditos están en `src/main/resources/seed/ATTRIBUTION.md`, con la sección 15 de la OGL de cada libro usado (la genera `tools/content-import/build_section15.py`; la misma lista se publica en `/legal/licencias`).
 
 Por ahora solo se importan las entradas **que ya tienen traducción al español**: 1683 conjuros, 227 dotes y 151 reglas (una por sección del manual).
 
@@ -274,9 +275,7 @@ sequenceDiagram
 
 El informe completo (base de datos, cabeceras, dependencias y matriz de amenazas) está en [`docs/seguridad.md`](docs/seguridad.md).
 
-**Auditoría:** el cierre de la auditoría de 2026-12-05, con el estado de cada hallazgo, los resultados finales (37 unitarios + 77 de integración, 80,6 % de líneas; Lighthouse 100 en todas las categorías) y la checklist de publicación, está en [`docs/auditoria/informe-final.md`](docs/auditoria/informe-final.md).
-
-**Legal:** los borradores de términos, privacidad, cookies, propiedad intelectual (Paizo, OGL, licencias), normas de la comunidad y baja de cuenta están en el front (`content/legal/es/`, publicados en `/legal`). La investigación, las fuentes y los bloqueantes antes de publicar están en [`docs/legal.md`](docs/legal.md).
+**Legal:** los borradores de términos, privacidad, cookies, propiedad intelectual (Paizo, OGL, licencias), normas de la comunidad y baja de cuenta están en el front (`content/legal/es/`, publicados en `/legal`).
 
 - **El rol se lee de la base en cada petición**, no del token. Un usuario desactivado pierde el acceso aunque su token siga vigente.
 - El login responde siempre "Credenciales inválidas", así no revela si el email existe.
@@ -391,9 +390,9 @@ Todas las respuestas de error usan el mismo cuerpo. `message` y `fieldErrors` vi
 
 <br>
 
-El backend calcula todas las tiradas con un parser propio (sin `eval`) y `SecureRandom`. Fórmula: dados y números con `+` o `-` (`1d20+5`, `2d6+1d4-1`), con `kh`/`kl` opcional (`2d20kh1`, `4d6kl1`). Topes: 100 caracteres, 20 términos, 200 dados, de 2 a 1000 caras. Cada tirada admite modificadores con nombre `{label, value}`. Detalle en `docs/reforma/04-etapa-4.md`.
+El backend calcula todas las tiradas con un parser propio (sin `eval`) y `SecureRandom`. Fórmula: dados y números con `+` o `-` (`1d20+5`, `2d6+1d4-1`), con `kh`/`kl` opcional (`2d20kh1`, `4d6kl1`). Topes: 100 caracteres, 20 términos, 200 dados, de 2 a 1000 caras. Cada tirada admite modificadores con nombre `{label, value}`. Detalle en [`docs/arquitectura.md`](docs/arquitectura.md#3-tiradas).
 
-**Etapa 5 de la reforma (integración):** el código de invitación (`joinCode`) solo le llega al director; transferir una campaña archivada da `409`; un `Content-Type` no soportado da `415`, un `Accept` imposible `406`, y una subida mal formada, un `sort` inexistente o un CHECK violado, `400` (antes, `500`). La matriz de permisos, la prueba de actualización con datos y el informe final están en `docs/reforma/05-informe-final.md`.
+**Etapa 5 de la reforma (integración):** el código de invitación (`joinCode`) solo le llega al director; transferir una campaña archivada da `409`; un `Content-Type` no soportado da `415`, un `Accept` imposible `406`, y una subida mal formada, un `sort` inexistente o un CHECK violado, `400` (antes, `500`). La matriz de permisos está en [`docs/arquitectura.md`](docs/arquitectura.md#5-matriz-de-permisos).
 
 | Método | Ruta | Acceso |
 |---|---|---|
@@ -419,7 +418,7 @@ Monederos por personaje (uno por vínculo personaje–campaña) y fondos compart
 - **Robos del director** (`THEFT`): si el jugador no se da cuenta (Percepción < CD, o sin tirada), el movimiento queda oculto para los jugadores hasta que el director lo revela. El saldo baja igual.
 - **Tiempo real (SSE):** cada cambio se avisa después del commit, solo con los ids que cada uno puede ver. Un robo oculto solo avisa el cambio de saldo. Propiedades: `app.treasury.stream.timeout-ms` (15 min), `max-per-user` (5) y `heartbeat-ms` (25 s). Las conexiones viven en memoria: con varias instancias haría falta un canal compartido.
 
-Detalle en `docs/tesoreria/` (etapas A–E y robos).
+Diseño y garantías en [`docs/arquitectura.md`](docs/arquitectura.md#4-tesorería).
 
 | Método | Ruta (bajo `/api/campaigns/{id}/treasury`) | Acceso |
 |---|---|---|

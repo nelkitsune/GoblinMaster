@@ -36,8 +36,12 @@ Referencia de todas las variables del proyecto (Fase 8, 2026-12-05). Ninguna se 
 | `NEXT_STANDALONE` | Al compilar | — | `1` genera la salida `standalone` (lo usa el Dockerfile) |
 | `NEXT_DIST_DIR` | Al compilar | `.next` | Carpeta del build (los E2E usan `.next-e2e`) |
 | `PORT`, `HOSTNAME` | Al arrancar | `3000`, `0.0.0.0` en la imagen | Dónde escucha el servidor standalone |
+| `NEXT_PUBLIC_SITE_URL` | Al compilar | `http://localhost:3000` | Origen público (`https://dominio`) para `sitemap.xml` y `robots.txt`. En el compose sale de `PUBLIC_ORIGIN` o `DOMAIN` |
+| `NEXT_PUBLIC_ADSENSE_CLIENT` | Al compilar | vacío | ID de cliente de Google AdSense (`ca-pub-…`). Vacío o inválido: no se carga ningún script de Google, no hay bloques de anuncios ni `ads.txt` (404) y la CSP no cambia |
+| `NEXT_PUBLIC_ADSENSE_SLOT_COMPENDIUM` | Al compilar | vacío | ID del bloque de anuncios del compendio (listas y fichas de conjuros, dotes y reglas) |
+| `NEXT_PUBLIC_ADSENSE_SLOT_TOOLS` | Al compilar | vacío | ID del bloque de las herramientas sin campaña (iniciativa y tiradas) |
 
-El front no tiene secretos: todo lo sensible lo maneja el backend.
+El front no tiene secretos: todo lo sensible lo maneja el backend. Los IDs de AdSense son públicos (aparecen en el HTML).
 
 ## Compose de producción (`deploy/.env.production`)
 
@@ -54,6 +58,7 @@ Además de las del backend:
 | `APP_VERSION` | | | `latest` | Etiqueta de las imágenes; permite volver a una anterior |
 | `COMPOSE_PROJECT_NAME` | | | `goblinmaster` | Nombre del proyecto (prefijo de contenedores y volúmenes) |
 | `BACKUP_RETENTION_DAYS` | | | `14` | Días que `backup.sh` guarda las copias |
+| `ADSENSE_CLIENT`, `ADSENSE_SLOT_COMPENDIUM`, `ADSENSE_SLOT_TOOLS` | | | vacío | Pasan a las `NEXT_PUBLIC_ADSENSE_*` del build del front. Al cambiarlos hay que recompilar la imagen `web` |
 
 ## Pruebas
 

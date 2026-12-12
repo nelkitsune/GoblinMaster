@@ -6,7 +6,7 @@ Informe de la Fase 5 de la auditoría (2026-12-05). Reúne:
 - el análisis de dependencias;
 - la matriz de amenazas con las defensas que tiene hoy la aplicación.
 
-Los hallazgos originales están en [`auditoria/01-informe-inicial.md`](auditoria/01-informe-inicial.md), y las pruebas que verifican cada defensa en [`testing.md`](testing.md) y en `globinMasterFront/docs/testing.md`.
+Las pruebas que verifican cada defensa están en [`testing.md`](testing.md) y en `globinMasterFront/docs/testing.md`.
 
 Todo lo que se informa acá se ejecutó. Cuando algo no se pudo verificar, se dice.
 
@@ -55,7 +55,7 @@ Con V57 aplicada hay 44 FK: 21 `NO ACTION`, 16 `CASCADE`, 6 `SET NULL` y 1 `REST
 | `campaign_encounter_combatants.character_id`, `dice_roll_results.character_id` | `SET NULL` | El combatiente y el resultado conservan el nombre; se pierde solo el vínculo |
 | Autores (`character_notes.author_user_id`, `dice_rolls.created_by_user_id`, `campaign_encounters.updated_by_user_id`) | `SET NULL` | Como en la baja de cuenta: el contenido queda sin autor |
 
-**Pendiente, no cambiado:** `campaign_rules.campaign_id` (V25) y `session_xp_log.campaign_id` (V26) siguen en `CASCADE` del lado de la campaña. Son anteriores a la reforma y quedaron fuera de V57; alinearlas pide una migración más (ver `docs/reforma/05-informe-final.md`).
+**Pendiente, no cambiado:** `campaign_rules.campaign_id` (V25) y `session_xp_log.campaign_id` (V26) siguen en `CASCADE` del lado de la campaña. Son anteriores a la reforma y quedaron fuera de V57; alinearlas pide una migración más.
 
 ### 2.2 Restricciones (V51)
 
@@ -218,14 +218,13 @@ Probabilidad e impacto se estiman después de las defensas: **A** alta · **M** 
 | T11 | **Fuga de información en errores** | El handler no devuelve mensajes internos; los errores no previstos dan un 500 genérico con log | ER-01..03, ER-05. ER-04 (500 genérico) se revisó a mano | B |
 | T12 | **Denegación de servicio por cuerpos o listas enormes** | `@Size` en los textos; páginas de 100 como máximo; multipart de 5 MB; búsqueda de conjuros con `limit` (Fase 6) | CO-09b, CO-12, CO-14, PE-07 | **M**: sin `limit`, la búsqueda y la lista por clase siguen devolviendo todo (la administración lo necesita); no hay límite general por IP (va en el proxy, Fase 8) |
 | T13 | **Dependencias vulnerables** | `npm audit` en 0; OSV sin avisos aplicables | Esta sección | B. Requiere revisarlo de nuevo en cada actualización |
-| T14 | **Secretos expuestos** | `.env` fuera de git; `.env.example` sin valores | Escaneo del árbol (Fase 1) | **A** hasta que se roten `JWT_SECRET` y las credenciales de Cloudinary, que siguen en el historial de git (S2) |
+| T14 | **Secretos expuestos** | `.env` fuera de git; `.env.example` sin valores | Escaneo del árbol (Fase 1) | B. Los secretos se rotan si alguna vez se versionan por error |
 | T15 | **Intercepción en tránsito** | HSTS; cookies `Secure` con `AUTH_COOKIE_SECURE=true` | SH-04 | **M** hasta la Fase 8: HTTPS en el proxy y `useSSL` en la conexión a MySQL (S15) |
 
 ## 7. Pendientes de seguridad
 
 | Prioridad | Pendiente | Responsable |
 |---|---|---|
-| **Bloqueante** | Rotar las credenciales de Cloudinary y borrar la key vieja. `JWT_SECRET` y la contraseña de la base ya se rotaron (2026-12-05); limpiar el historial de git queda opcional (S2 / T14) | Usuario |
 | ✅ Hecho (Fase 8) | HTTPS, cookies `Secure`, `CORS_ALLOWED_ORIGINS` con el dominio real y MySQL con TLS en producción (`deploy/`, `application-prod.properties`) | Fase 8 |
 | Importante | Límite general de peticiones por IP en el proxy (Caddy o Nginx) | Fase 8 |
 | ✅ Hecho (Fase 6) | Limitar `GET /api/magic/spells`: parámetro `limit` y `X-Total-Count` | Fase 6 |

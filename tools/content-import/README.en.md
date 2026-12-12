@@ -28,6 +28,21 @@ cd GoblinMaster
 
 Records are matched by `external_id` (updated if present, created otherwise), so it is safe to run again. Homebrew content is not touched. It takes about 25 seconds.
 
+## OGL credits (section 15)
+
+`build_section15.py` builds OGL section 15 from the books the import uses:
+
+1. It reads the English `source` of spells and feats from `official-content.json.gz` (124 books).
+2. It downloads the [Archives of Nethys licenses page](https://aonprd.com/Licenses.aspx) once into `.cache/aon/` and takes each book's credit lines: its own and the ones it inherits. Names that don't match are resolved with `ALIASES`.
+3. It writes the block between `<!-- seccion15:inicio -->` and `<!-- seccion15:fin -->` in `globinMasterFront/content/legal/es/licencias.md` and in `seed/ATTRIBUTION.md`. Books with no notice are left as `[COMPLETAR]`.
+
+```bash
+python build_section15.py            # updates both files
+python build_section15.py --check    # only reports entries and books with no notice
+```
+
+`import_foundry.py` calls it at the end; if it fails (for example, offline), it warns and leaves the credits as they were.
+
 ## How the data is mapped
 
 - **Spells:** school, subschool, components, spell resistance and class levels come from structured data. Spanish casting time, range, duration and saving throw are generated from lookup tables. Text that can't be translated reliably is left empty and the API falls back to English.

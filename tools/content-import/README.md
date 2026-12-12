@@ -28,6 +28,21 @@ cd GoblinMaster
 
 Cada registro se busca por `external_id`: si existe se actualiza y si no se crea, así que podés repetirlo sin duplicar nada. No toca el contenido casero. Tarda unos 25 segundos.
 
+## Créditos de la OGL (sección 15)
+
+`build_section15.py` arma la sección 15 de la OGL con los libros que usa la importación:
+
+1. Lee el `source` en inglés de conjuros y dotes de `official-content.json.gz` (124 libros).
+2. Descarga una vez la [página de licencias de Archives of Nethys](https://aonprd.com/Licenses.aspx) a `.cache/aon/` y toma las líneas de crédito de cada libro: las suyas y las que hereda. Los nombres que no coinciden se resuelven con `ALIASES`.
+3. Escribe el bloque entre `<!-- seccion15:inicio -->` y `<!-- seccion15:fin -->` en `globinMasterFront/content/legal/es/licencias.md` y en `seed/ATTRIBUTION.md`. Los libros sin aviso quedan como `[COMPLETAR]`.
+
+```bash
+python build_section15.py            # actualiza los dos archivos
+python build_section15.py --check    # solo informa entradas y libros sin aviso
+```
+
+`import_foundry.py` lo llama al terminar; si falla (por ejemplo, sin conexión), avisa y deja los créditos como estaban.
+
 ## Qué hace con los datos
 
 - **Conjuros:** escuela, subescuela, componentes, resistencia a conjuros y nivel por clase salen de los datos estructurados. En español, el tiempo de lanzamiento, el alcance, la duración y la salvación se generan con tablas de equivalencias. Los textos que no se pueden traducir con seguridad quedan vacíos, y la API muestra el inglés como respaldo.

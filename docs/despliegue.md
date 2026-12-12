@@ -2,7 +2,7 @@
 
 Guía de la Fase 8 de la auditoría (2026-12-05). Describe un despliegue de ejemplo en **un solo servidor** con Docker Compose. **Todavía no se desplegó nada**: todo lo de este documento se probó en local, con el resultado que se indica en la sección 12.
 
-Antes de publicar hay que resolver los bloqueantes legales de [`legal.md`](legal.md): datos del titular, revisión de un abogado, sección 15 de la OGL e inscripción en la AAIP.
+Antes de publicar hay que completar los documentos legales (`globinMasterFront/content/legal/es/`) y hacerlos revisar.
 
 ## 1. Arquitectura
 
@@ -105,7 +105,7 @@ Caddy pide el certificado a Let's Encrypt la primera vez y lo renueva solo. Los 
 
 - `.env.production` **no se versiona** (`deploy/.gitignore`) y queda con permisos `600`. Las imágenes no incluyen secretos: los `.dockerignore` excluyen `.env*` y `deploy/`.
 - **`JWT_SECRET`:** cambiarlo invalida todas las sesiones (todos tienen que volver a entrar). Hacerlo si se sospecha una filtración.
-- **Pendiente del usuario:** rotar el `JWT_SECRET` y las credenciales de Cloudinary que estuvieron versionadas, y limpiar el historial de git. Usá valores **nuevos** en producción, nunca los de desarrollo.
+- Usá valores **nuevos** en producción, nunca los de desarrollo.
 - **Copias de seguridad:** contienen datos personales. Guardalas cifradas y con acceso restringido (ver la sección 9).
 
 ## 6. Migraciones de la base

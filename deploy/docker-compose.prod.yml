@@ -54,7 +54,7 @@ services:
       CLOUDINARY_API_SECRET: ${CLOUDINARY_API_SECRET:?Falta CLOUDINARY_API_SECRET}
       # Origen público del sitio. Solo hace falta cambiarlo si Caddy no usa el puerto 443.
       CORS_ALLOWED_ORIGINS: ${PUBLIC_ORIGIN:-https://${DOMAIN:?Falta DOMAIN}}
-      LEGAL_TERMS_VERSION: ${LEGAL_TERMS_VERSION:-2026-12-05}
+      LEGAL_TERMS_VERSION: ${LEGAL_TERMS_VERSION:-2026-12-10}
       RATE_LIMIT_LOGIN_PER_IP: ${RATE_LIMIT_LOGIN_PER_IP:-30}
       RATE_LIMIT_LOGIN_FAILURES_PER_EMAIL: ${RATE_LIMIT_LOGIN_FAILURES_PER_EMAIL:-5}
       RATE_LIMIT_REGISTER_PER_IP: ${RATE_LIMIT_REGISTER_PER_IP:-10}
@@ -76,6 +76,11 @@ services:
       context: ../../globinMasterFront
       args:
         BACKEND_URL: http://api:8080
+        # Se fijan al compilar la imagen: si cambian, hay que volver a compilarla.
+        NEXT_PUBLIC_SITE_URL: ${PUBLIC_ORIGIN:-https://${DOMAIN:?Falta DOMAIN}}
+        NEXT_PUBLIC_ADSENSE_CLIENT: ${ADSENSE_CLIENT:-}
+        NEXT_PUBLIC_ADSENSE_SLOT_COMPENDIUM: ${ADSENSE_SLOT_COMPENDIUM:-}
+        NEXT_PUBLIC_ADSENSE_SLOT_TOOLS: ${ADSENSE_SLOT_TOOLS:-}
     image: goblinmaster-web:${APP_VERSION:-latest}
     restart: unless-stopped
     depends_on:

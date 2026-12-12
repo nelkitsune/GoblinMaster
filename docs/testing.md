@@ -217,7 +217,7 @@ Todo se comprueba contra la API, en `security/PermissionMatrixIT`.
 
 ### 2.7.2 Tesorería (V58)
 
-El detalle de cada etapa está en `docs/tesoreria/`.
+El diseño está en [`arquitectura.md`](arquitectura.md), sección 4.
 
 **Lógica monetaria** (`treasury/money`, unitarios):
 
@@ -341,7 +341,7 @@ Los casos SH-01, SH-02, SH-07 y SH-08 (CSP del front) están en `globinMasterFro
 | 2026-12-05 (Fase 7) | `./mvnw verify` | ✅ **37 unitarios + 74 de integración, 0 fallos** (AU-14, V52 aplicada sobre la base vacía) |
 | 2026-12-05 (Fase 8) | `./mvnw verify` | ✅ **37 unitarios + 77 de integración, 0 fallos** (PR-01..03, con Actuator) |
 | 2026-12-05 (Fase 8) | Compose de producción en local (PR-04) | ✅ Todas las comprobaciones de `docs/despliegue.md` §12 |
-| 2026-12-05 (Fase 9, final) | `./mvnw verify` | ✅ **37 unitarios + 77 de integración, 0 fallos**; combinado 80,6 % de líneas y 63,9 % de ramas. Informe: [`auditoria/informe-final.md`](auditoria/informe-final.md) |
+| 2026-12-05 (Fase 9, final) | `./mvnw verify` | ✅ **37 unitarios + 77 de integración, 0 fallos**; combinado 80,6 % de líneas y 63,9 % de ramas. |
 | 2026-12-08 (Reforma, Etapa 1) | `./mvnw verify` | ✅ **37 unitarios + 84 de integración, 0 fallos** (`CampaignRecentIT` RC-01..06 y PF-02 de recientes; V53 sobre la base vacía); combinado 80,7 % de líneas y 64,2 % de ramas |
 | 2026-12-08 (Reforma, Etapa 1) | V53 sobre la base de desarrollo (`goblinmaster`, con datos) | ✅ Migró en 0,12 s; Hibernate validó el esquema; smoke con curl de `/opened` (204), `/recent` (lista con `lastOpenedAt`), `limit=0` (400) y anónimo (401) |
 | 2026-12-08 (Reforma, Etapa 2) | `./mvnw verify` | ✅ **37 unitarios + 91 de integración, 0 fallos** (`EncounterIT` EN-01..07; V54 sobre la base vacía); combinado 81,5 % de líneas y 64,8 % de ramas |
@@ -350,7 +350,7 @@ Los casos SH-01, SH-02, SH-07 y SH-08 (CSP del front) están en `globinMasterFro
 | 2026-12-08 (Reforma, Etapa 4) | `./mvnw verify` | ✅ **104 casos unitarios (49 métodos; cada caso parametrizado cuenta) + 111 de integración, 0 fallos** (`DiceFormulaParserTest`, `DiceRollerTest`, `DiceRateLimiterTest`, `DiceRollIT` DR-01..13; V56 sobre la base vacía); combinado 85,0 % de líneas y 74,3 % de ramas |
 | 2026-12-08 (Reforma, Etapa 4) | V56 sobre la base de desarrollo (`goblinmaster`, con datos) | ✅ Esquema en versión 56 y validado por Hibernate al arrancar |
 | 2026-12-08 (Reforma, Etapa 5) | `./mvnw verify` | ✅ **105 casos unitarios + 125 de integración, 0 fallos** (`PermissionMatrixIT` PM-01..09, `ErrorHandlingIT` ER-06..08, `GlobalExceptionHandlerTest` ER-09, `MigrationUpgradeIT` MG-01..03, EN-08; V57 sobre la base vacía); combinado 87,7 % de líneas y 75,7 % de ramas |
-| 2026-12-08 (Reforma, Etapa 5) | V57 sobre `goblinmaster` y `gm_test`, y MySQL 8.4.13 temporal | ✅ Conteos iguales antes y después en desarrollo; `gm_test` sin pérdidas; 8.4: 55 migraciones, validación y smoke. Huérfanos: 0 en 9 chequeos. Detalle en `reforma/05-informe-final.md` |
+| 2026-12-08 (Reforma, Etapa 5) | V57 sobre `goblinmaster` y `gm_test`, y MySQL 8.4.13 temporal | ✅ Conteos iguales antes y después en desarrollo; `gm_test` sin pérdidas; 8.4: 55 migraciones, validación y smoke. Huérfanos: 0 en 9 chequeos. |
 | 2026-12-08 (Reforma, Etapa 2) | V54 sobre la base de desarrollo (`goblinmaster`, con datos) | ✅ Esquema en versión 54 y validado por Hibernate; probado desde el navegador: guardar, leer desde otro navegador, "Empezar de cero" y 409 con una versión vieja |
 
 | Clase | Tipo | Tests | Casos |

@@ -723,10 +723,13 @@ def write_attribution(path: str, ogl_text: str | None):
                 "Community Use Policy (paizo.com/licenses/communityuse). We are expressly prohibited from charging "
                 "you to use or access this content. Goblin Master is not published, endorsed, or specifically "
                 "approved by Paizo. For more information about Paizo Inc. and Paizo products, visit paizo.com.\n\n")
-        f.write("La sección 15 de abajo es la que trae la fuente y está incompleta: faltan los avisos de los libros "
-                "fuente (ver docs/legal.md).\n\n")
+        f.write("La sección 15 (avisos de copyright de cada libro fuente) la arma "
+                "`tools/content-import/build_section15.py` y es la misma que se publica en `/legal/licencias`.\n\n")
         if ogl_text:
-            f.write("## Open Game License 1.0a\n\n```text\n" + ogl_text.strip() + "\n```\n")
+            # La sección 15 de Foundry solo trae tres avisos: la completa la escribe build_section15.py.
+            ogl_text = ogl_text.split("15. COPYRIGHT NOTICE")[0]
+            f.write("## Open Game License 1.0a\n\n```text\n" + ogl_text.strip() + "\n```\n\n")
+        f.write("## Sección 15\n\n<!-- seccion15:inicio -->\n<!-- seccion15:fin -->\n")
 
 
 # --------------------------------------------------------------------------------------
@@ -769,6 +772,13 @@ def main():
         ogl = open(cand, encoding="utf-8").read()
         break
     write_attribution(os.path.join(args.out, "ATTRIBUTION.md"), ogl)
+    try:
+        import build_section15  # mismo directorio
+        block = build_section15.section15_block()
+        for path in build_section15.TARGETS:
+            build_section15.inject(path, block)
+    except Exception as exc:  # sin red no se puede bajar la lista de AoN: se avisa y se sigue
+        print(f"AVISO: no se actualizó la sección 15 ({exc}). Corré build_section15.py a mano.")
 
     print(f"Escrito {out_json} ({os.path.getsize(out_json) // 1024} KB)")
     for k in sorted(stats):

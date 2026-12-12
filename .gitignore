@@ -36,3 +36,5 @@ build/
 .env
 .env.*
 !.env.example
+### Documentos internos (informes de trabajo, no se publican) ###
+docs/internos/
