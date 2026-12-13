@@ -11,6 +11,7 @@ import java.util.List;
 import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /**
  * MG-01..03 (Etapa 5 de la reforma): actualizar una base que YA tiene datos.
@@ -23,6 +24,9 @@ class MigrationUpgradeIT extends AbstractIntegrationTest {
 
     private static final String SCHEMA = "gm_upgrade";
     private static final String CLEAN = "goblinmaster_test";
+    /** Columnas que V62 borra a propósito (retiro de Cloudinary): no cuentan en la comparación. */
+    private static final List<String> RETIRED = List.of("users.avatar_url", "users.avatar_public_id",
+            "campaigns.image_url", "campaigns.image_public_id");
 
     private JdbcTemplate root(String schema) {
         String url = "jdbc:mysql://" + MYSQL.getHost() + ":" + MYSQL.getMappedPort(3306) + "/" + schema
@@ -111,6 +115,7 @@ class MigrationUpgradeIT extends AbstractIntegrationTest {
                 .isEqualTo(52);
         seedV52(db);
         Map<String, List<String>> before = columns(db, SCHEMA);
+        before.replaceAll((table, cols) -> cols.stream().filter(c -> !RETIRED.contains(table + "." + c)).toList());
         Map<String, List<String>> data = snapshot(db, before);
 
         var result = flyway(null).migrate();
@@ -125,7 +130,7 @@ class MigrationUpgradeIT extends AbstractIntegrationTest {
         // MG-02: lo nuevo arranca con valores que no cambian el comportamiento anterior.
         assertThat(db.queryForObject("SELECT COUNT(*) FROM campaign_characters WHERE visible_to_players = TRUE", Integer.class)).isEqualTo(3);
         assertThat(db.queryForObject("SELECT COUNT(*) FROM campaign_members WHERE last_opened_at IS NOT NULL", Integer.class)).isZero();
-        assertThat(db.queryForObject("SELECT COUNT(*) FROM characters WHERE race IS NOT NULL OR level IS NOT NULL OR image_url IS NOT NULL", Integer.class)).isZero();
+        assertThat(db.queryForObject("SELECT COUNT(*) FROM characters WHERE race IS NOT NULL OR level IS NOT NULL OR image_id IS NOT NULL", Integer.class)).isZero();
         // V58: los monederos de personajes se crean al abrir la tesorería, no en la migración.
         for (String t : List.of("character_attributes", "character_notes", "campaign_encounters", "dice_rolls", "dice_roll_results",
                 "wallets", "wallet_movements", "wallet_movement_entries", "treasury_settings", "wallet_movement_reveals")) {
@@ -134,6 +139,24 @@ class MigrationUpgradeIT extends AbstractIntegrationTest {
 
         // MG-03: el esquema actualizado es el mismo que el de una base creada desde cero.
         assertThat(structure(db, SCHEMA)).containsExactlyElementsOf(structure(admin, CLEAN));
+
+        admin.execute("DROP DATABASE " + SCHEMA);
+    }
+
+    @Test
+    void MG04_conImagenesDeCloudinarySinMigrarV62FallaSinBorrarNada() {
+        JdbcTemplate admin = root(CLEAN);
+        admin.execute("DROP DATABASE IF EXISTS " + SCHEMA);
+        admin.execute("CREATE DATABASE " + SCHEMA + " CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci");
+        JdbcTemplate db = root(SCHEMA);
+
+        flyway("52").migrate();
+        seedV52(db);
+        db.update("UPDATE campaigns SET image_url = 'https://res.cloudinary.com/demo/image/upload/v1/portada.jpg' WHERE id = 1");
+
+        assertThatThrownBy(() -> flyway(null).migrate()).hasStackTraceContaining("chk_v62_todo_migrado");
+        assertThat(db.queryForObject("SELECT image_url FROM campaigns WHERE id = 1", String.class)).contains("res.cloudinary.com");
+        assertThat(db.queryForObject("SELECT COUNT(*) FROM image_migrations", Integer.class)).isZero();
 
         admin.execute("DROP DATABASE " + SCHEMA);
     }

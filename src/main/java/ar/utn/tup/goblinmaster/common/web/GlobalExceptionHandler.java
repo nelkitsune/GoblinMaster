@@ -162,6 +162,15 @@ public class GlobalExceptionHandler {
                 .body(ApiError.of(429, HttpStatus.TOO_MANY_REQUESTS.name(), ex.getMessage(), req.getRequestURI()));
     }
 
+    /** Un servicio del que depende la operación (por ejemplo, el de imágenes) no respondió. */
+    @ExceptionHandler(ar.utn.tup.goblinmaster.common.exception.ServiceUnavailableException.class)
+    public ResponseEntity<ApiError> handleUnavailable(ar.utn.tup.goblinmaster.common.exception.ServiceUnavailableException ex,
+                                                      HttpServletRequest req) {
+        return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE)
+                .header(org.springframework.http.HttpHeaders.RETRY_AFTER, "30")
+                .body(ApiError.of(503, HttpStatus.SERVICE_UNAVAILABLE.name(), ex.getMessage(), req.getRequestURI()));
+    }
+
     @ExceptionHandler(MaxUploadSizeExceededException.class)
     public ResponseEntity<ApiError> handleUploadSize(MaxUploadSizeExceededException ex, HttpServletRequest req) {
         return build(HttpStatus.PAYLOAD_TOO_LARGE, Messages.t("error.image.tooLarge"), req);

@@ -39,17 +39,6 @@
 		     Para verlos: ./mvnw verify -DexcludedGroups=none -Dgroups=hallazgo -->
 		<excludedGroups>hallazgo</excludedGroups>
 	</properties>
-	<dependencyManagement>
-		<dependencies>
-			<!-- cloudinary-http44 trae httpclient 4.4 (CVE-2020-13956). 4.5.14 es la última de la
-			     rama 4.x y es compatible. -->
-			<dependency>
-				<groupId>org.apache.httpcomponents</groupId>
-				<artifactId>httpclient</artifactId>
-				<version>4.5.14</version>
-			</dependency>
-		</dependencies>
-	</dependencyManagement>
 
 	<dependencies>
 		<dependency>
@@ -143,11 +132,6 @@
 			<artifactId>jjwt-jackson</artifactId>
 			<version>${jjwt.version}</version>
 			<scope>runtime</scope>
-		</dependency>
-		<dependency>
-			<groupId>com.cloudinary</groupId>
-			<artifactId>cloudinary-http44</artifactId>
-			<version>1.39.0</version>
 		</dependency>
 
 	</dependencies>

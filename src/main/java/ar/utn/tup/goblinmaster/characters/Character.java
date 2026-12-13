@@ -45,11 +45,14 @@ public class Character {
 
     // ---- Ficha (V55): opcional y común a todas las campañas del personaje ----
 
-    @Column(name = "image_url", length = 500)
-    private String imageUrl;
-
-    @Column(name = "image_public_id", length = 255)
-    private String imagePublicId;
+    /**
+     * Imagen propia (V60). EAGER porque las respuestas la leen fuera de la transacción
+     * (open-in-view está apagado); la mayoría es NULL y no cuesta nada. Solo apunta a imágenes
+     * ACTIVE: al reemplazarla o darla de baja se cambia en la misma transacción.
+     */
+    @ManyToOne(fetch = FetchType.EAGER)
+    @JoinColumn(name = "image_id")
+    private ar.utn.tup.goblinmaster.common.images.Image image;
 
     @Column(name = "description", columnDefinition = "TEXT")
     private String description;

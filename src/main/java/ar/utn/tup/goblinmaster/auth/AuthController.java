@@ -27,8 +27,11 @@ public class AuthController {
     private final UserService userService;
     private final AuthCookies cookies;
     private final AuthRateLimiter limiter;
+    private final UserMapper userMapper;
 
-    public AuthController(AuthService auth, UserService userService, AuthCookies cookies, AuthRateLimiter limiter) {
+    public AuthController(AuthService auth, UserService userService, AuthCookies cookies, AuthRateLimiter limiter,
+                          UserMapper userMapper) {
+        this.userMapper = userMapper;
         this.auth = auth;
         this.userService = userService;
         this.cookies = cookies;
@@ -63,7 +66,7 @@ public class AuthController {
 
     @GetMapping("/me")
     public UserDto me(Authentication authentication) {
-        return UserMapper.toDto(userService.requireActive(authentication));
+        return userMapper.toDto(userService.requireActive(authentication));
     }
 
     private ResponseEntity<AuthResponse> withSession(AuthService.Session session) {

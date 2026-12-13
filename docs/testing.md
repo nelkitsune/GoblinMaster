@@ -198,6 +198,7 @@
 | MG-01 | Etapa 5: actualizar una base **con datos** de V52 (antes de la reforma) a la última versión: usuarios (uno ADMIN), campaña activa y archivada, PJ y PNJ (uno dado de baja), XP con participante, conjuro, dote y regla caseros habilitados | I | Todas las filas y columnas previas quedan idénticas |
 | MG-02 | Las columnas y tablas nuevas arrancan sin cambiar el comportamiento: vínculos visibles para los jugadores, `last_opened_at` y la ficha en NULL, tablas nuevas vacías | I | Sí |
 | MG-03 | El esquema actualizado es igual al de una base creada desde cero: columnas, tipos, nulabilidad, valores por defecto, índices, FK con su regla de borrado y CHECK | I | Idéntico (`information_schema`) |
+| MG-04 | V62 con una URL de Cloudinary sin migrar: Flyway falla por `chk_v62_todo_migrado`, la columna sigue con su URL y no se copia nada a `image_migrations` | I | Falla sin borrar nada |
 
 ### 2.7.1 Matriz de permisos (Etapa 5 de la reforma, punto 5.4)
 
@@ -326,6 +327,108 @@ Los casos SH-01, SH-02, SH-07 y SH-08 (CSP del front) están en `globinMasterFro
 | PR-03 | Con `app.auth.cookie-secure=true`, las tres cookies llevan `Secure`; `XSRF-TOKEN` además `SameSite=Lax` | I | Sí |
 | PR-04 | Compose de producción completo en local: HTTPS, puertos, TLS hacia MySQL, cookies, CSRF, `X-Forwarded-For` falso, importación, copias y restauración | Manual | Ver `docs/despliegue.md`, sección 12 |
 
+### 2.10 Servicio de imágenes (`image-service`, Vitest)
+
+Se corren desde `image-service/` con `npm test` (`npm run test:coverage` para la cobertura). No necesitan Docker: los archivos de prueba se generan con sharp en cada corrida y cada test usa una carpeta temporal propia. **Tipo:** V = Vitest (con `app.inject`, sin abrir un puerto) · M = manual.
+
+| ID | Caso | Tipo | Esperado |
+|---|---|:-:|---|
+| IV-01 | JPEG, PNG y WebP válidos; detecta transparencia | V | Aceptados con su formato y dimensiones |
+| IV-02 | SVG (con y sin `<?xml`), HTML, PDF, ZIP, ejecutables (MZ, ELF), GIF y WebP animado, **por contenido**: la extensión y el MIME del cliente no cuentan. El SVG ni llega a sharp | V | `unsupported_format` (415) |
+| IV-03 | Vacío, firma de JPEG seguida de basura, solo la firma | V | `file_empty` (400) / `corrupt_image` (422) |
+| IV-04 | Más bytes que el límite; menos de 16 px; bomba de descompresión (IHDR de 20 000 × 20 000 en menos de 1 KB); 7000 × 7000 (49 MP > 40); proporción 40:1; el rechazo por cabecera tarda menos de 500 ms | V | `file_too_large` (413) / `invalid_dimensions` (422) |
+| IP-01 | Variantes: 4000 × 2000 → 300 × 150, 1200 × 600, 1920 × 960; vertical 1000 × 3000 → 100 × 300, 400 × 1200, 640 × 1920 (Etapa 5: la caja de large es de 1920 × 1920); una de 120 × 80 no se agranda; todo WebP; reduce el tamaño | V | Sí |
+| IP-02 | Transparencia: el hueco queda con alfa 0 y el resto semitransparente; una imagen sin alfa no gana canal | V | Sí |
+| IP-03 | EXIF, GPS, XMP e ICC eliminados (el texto de la cámara no queda en el archivo); la orientación EXIF se aplica antes | V | Sí |
+| IP-04 | PNG cortado y cabecera que promete más píxeles que `limitInputPixels` | V | `corrupt_image`, sin tirar el proceso |
+| IP-06 | `large` nunca queda más chica que `standard`: retratos, cuadradas y apaisadas (Etapa 5) | V | Sí |
+| IP-07 | Si la imagen entra en la caja de `standard`, `large` reutiliza `standard` (`sameAs`) en vez de codificarse de nuevo | V | Sí |
+| IP-08 | Con calidades distintas en `standard` y `large`, no se reutiliza | V | Sí |
+| IU-01 | URL firmada: vigente, con la clave anterior (rotación); vencida, más lejana que el máximo, de otra imagen o categoría, `exp` alterado, firma alterada, `kid` desconocido, parámetros faltantes o mal formados | V | Solo las dos primeras pasan |
+| IU-02 | Token de servicio: actual y anterior; ausente, otro, `Basic`, espacios extra, minúsculas | V | Solo los dos primeros pasan |
+| IC-01 | Configuración: valores por defecto; no arranca sin token, con token o secreto corto, sin `kid`, `kid` repetido, números inválidos o fuera de rango | V | `ConfigError` |
+| IL-01 | Límite de trabajos: con los lugares ocupados y la cola llena, `busy` (503); un trabajo que falla libera su lugar | V | Sí |
+| IA-01 | Subida: 201 con variantes y métricas, sin el hash; en disco solo `{id}/{thumb,standard,large}.webp` + `meta.json`, `.tmp` vacío; idempotente (200, misma imagen); otro archivo con el mismo id 409 sin pisar; guarda la visibilidad | V | Sí |
+| IA-02 | Rechazos por la API (SVG, SVG/HTML/ejecutable renombrados, PDF, GIF, corrupto, cortado, bomba, vacío, `image/png` del cliente, JSON, más de 5 MB) sin dejar nada guardado; id no UUID, en mayúsculas, categoría desconocida y *path traversal* | V | 415 / 422 / 400 / 413; 400 o 404, nada escrito afuera |
+| IA-03 | Rutas internas sin token, con token incorrecto o en la query: 401 en las cinco; el token anterior sirve; sin token no se borra | V | Sí |
+| IA-04 | Entrega: pública 200 WebP con `nosniff`, CSP `sandbox`, caché pública y `noindex`; cada variante su tamaño; HEAD; ETag → 304; privada sin firma 404; con firma 200 y caché privada, para cualquier variante y con la clave anterior; firma vencida, de otra imagen, de otra clave, demasiado larga o de otra categoría 404; id/variante/categoría inválidos o equivocados y *path traversal* 404; `/media/../internal` no saltea el token | V | Sí |
+| IA-05 | Metadatos sin rutas del disco; borrar → 204, deja de servirse, segundo borrado 404; listado por fecha; OpenAPI con token | V | Sí |
+| IA-06 | `/health`; ruta desconocida 404 con el formato de error | V | Sí |
+| IA-09 | Variante reutilizada por la API: en disco solo `thumb` y `standard`; `storedBytes` no la cuenta dos veces; `large` entrega los mismos bytes con otro ETag | V | Sí |
+| IS-01 | `init` crea las carpetas y limpia escrituras cortadas; `put` no pisa; el almacenamiento rechaza ids que no son UUID aunque se llame directo; permisos 0700/0600 (se omite en Windows) | V | Sí |
+| IS-02 | Persistencia: la imagen sigue después de cerrar y volver a armar el servicio | V | Sí |
+| IS-03 | Más pedidos que el límite por minuto → 429 `rate_limited`; una imagen de 6000 × 6000 (36 MP) se procesa sin tirar el servicio y la memoria no queda retenida | V | Sí |
+| IS-04 | Variantes reutilizadas en el almacenamiento: `put` no escribe el archivo repetido; una imagen del formato anterior (con `large.webp`) se sigue entregando; un `sameAs` alterado en `meta.json` (otra variante con `sameAs` o un valor inválido) se ignora | V | Sí |
+| IM-01 | Contenedor Docker (`--read-only`, `--cap-drop ALL`, 512 MB): healthy; subida 201 y sin token 401; corre como `node`; archivos 0600 y carpetas 0700; el código no se puede escribir; **la imagen sigue después de borrar y recrear el contenedor** (volumen) | M | Sí |
+
+### 2.11 Imágenes en Spring (V60, `common/images`)
+
+Spring sube al servicio de imágenes y guarda la referencia en `images`. En los IT el servicio es un cliente en memoria (`support/FakeImageServiceClient`, `@Primary` vía `ImageTestConfig`) que deja simular rechazos y caídas; el cliente HTTP real se prueba con `MockRestServiceServer` y, en GK, contra el contenedor de `image-service/` (Testcontainers construye su `Dockerfile`; la primera corrida tarda más). **Tipo:** U = unitario · I = integración · K = contrato con el servicio real.
+
+| ID | Caso | Tipo | Esperado |
+|---|---|:-:|---|
+| GU-01 | Firma de Spring igual a la de Node (vector calculado con `node:crypto`) | U | Igual |
+| GU-02 | Vencimiento: fin de la ventana de 12 h + 12 h, igual para toda la ventana | U | Entre 12 y 24 h |
+| GU-03 | Query `exp`, `kid`, `sig` base64url de 43 caracteres | U | Sí |
+| GU-04..07 | URL de la respuesta: pública sin firma; personaje firmada; sin imagen, `null` (desde V62; antes, la de Cloudinary); PENDING o DELETE_PENDING no se muestran | U | Sí |
+| GU-08..10 | Validación en Spring: JPEG/PNG/WebP por firma sin mirar el Content-Type; vacío, más de 5 MB, SVG, GIF y texto rechazados | U | 400 |
+| GU-11..12 | Configuración: valores por defecto, varias claves; secretos cortos, `kid` faltante o repetido, URL no http no arrancan; `toString` sin secretos | U | Sí |
+| GU-13..21 | Cliente HTTP: subida válida con la visibilidad de la categoría; 400/413/415/422 traducidos sin reintento; 5xx y errores de red se reintentan; un reintento que funciona devuelve el resultado; `timeout` de procesamiento sin reintento; respuestas con otro id, otro formato o sin variantes rechazadas; borrar (204/404), consultar y listar; servicio que no responde corta por timeout | U | Sí |
+| GI-01 | Avatar: fila ACTIVE y PUBLIC, FK puesta, archivo en el servicio, misma URL en `/auth/me` y `/api/users/me` | I | Sí |
+| GI-02 | Reemplazo: la anterior pasa a DELETED con fecha y se borra del servicio | I | Sí |
+| GI-03 | Portada: un jugador 403 sin dejar filas; el director sí; el jugador ve la URL; campaña archivada 409 sin dejar filas | I | Sí |
+| GI-04 | Personaje: un ajeno 4xx sin dejar filas; URL firmada (`kid`, `sig`) en la ficha, el listado de la campaña y `/api/characters/{id}` | I | Sí |
+| GI-05 | PNJ oculto: su UUID no aparece en lo que recibe el jugador; al mostrarlo, sí con firma | I | Sí |
+| GI-06 | Rechazo del servicio: 400 con el mensaje traducido, fila DELETED; un SVG lo frena Spring sin crear fila | I | Sí |
+| GI-07 | Servicio caído: 503, fila PENDING, la entidad no cambia; el barrido la descarta pasada 1 h | I | Sí |
+| GI-08 | Sin imagen, `imageUrl` vacío; al subir una, la nueva; las columnas de Cloudinary ya no existen (V62) | I | Sí |
+| GI-09 | Baja de cuenta: el avatar se desvincula, queda DELETED y se borra del servicio | I | Sí |
+| GI-10 | Borrado que falla: DELETE_PENDING con un intento registrado; el barrido lo completa | I | Sí |
+| GI-11 | Huérfanas: con el barrido de huérfanas apagado no se borra nada; prendido, solo lo viejo que la base no conoce (no lo que está en uso ni lo reciente) | I | Sí |
+| GI-12 | La transacción del dominio falla: la imagen nueva queda DELETED, sin metadatos y fuera del servicio | I | Sí |
+| GI-13 | CHECK de V60 (ACTIVE sin dimensiones, DELETED sin fecha, UUID inválido), UNIQUE de la FK y FK sin borrado | I | Rechazados |
+| GI-14 | `--check-images` (Etapa 5): informa las imágenes activas que faltan en el servicio, sin cambiar nada; sin la opción, no hace nada | I | Sí |
+| GK-01 | Servicio real: sube un PNG de 2400 × 1600 (guarda 1920 × 1280, la variante large), repetir es idempotente, consultar; la pública se sirve en WebP | K | Sí |
+| GK-02 | SVG con `<script>` → `unsupported_format`; 10 × 10 → `invalid_dimensions` | K | Rechazados |
+| GK-03 | La URL firmada que arma Spring la acepta el servicio (también otra variante); sin firma, alterada o usada con otro personaje, 404 | K | Sí |
+| GK-04 | Listar, borrar (true, después false), consultar vacío, `/media` 404 | K | Sí |
+| GK-05 | Otro token: el servicio no atiende | K | Error de configuración |
+| ~~GK-06~~ | (retirado en V62) Verificación del migrador por `/media`: la pública se entrega en WebP sin firma; la privada, solo con la firma de Spring; una que no existe, vacío | K | Sí |
+
+### 2.12 Migración desde Cloudinary (V61, `common/images/migration`)
+
+> **Retirado en la Etapa 6 (V62):** el migrador, sus pruebas (MU-01..12, MI-01..13) y GK-06 se borraron junto con las columnas de Cloudinary. La tabla queda como registro de lo que se probó.
+
+El comando `--migrate-images` copia las imágenes de Cloudinary al servicio propio y deja registro en `image_migrations`. En los IT, Cloudinary es `support/FakeLegacyDownloader` (respuestas por URL, `@Primary`) y el servicio de imágenes el cliente en memoria; la base, las transacciones y los bloqueos son reales. El descargador HTTP real se prueba contra un servidor HTTP local. **Tipo:** U = unitario · I = integración.
+
+| ID | Caso | Tipo | Esperado |
+|---|---|:-:|---|
+| MU-01 | Política de URL: acepta `https://res.cloudinary.com/{cuenta}/image/upload/…` (también con `:443` y transformaciones) | U | Sí |
+| MU-02 | Rechaza (SSRF): http, otra cuenta, video, `image/fetch` remoto, hosts parecidos, usuario en la URL, mayúsculas, otro puerto, IP, `localhost`, `[::1]`, metadatos de la nube, `file:`, `ftp:`, `..`, `//`, `%2e`, query, fragmento, rutas relativas y texto (24 casos) | U | Rechazadas |
+| MU-03 | Sin cuenta configurada (o con un nombre inválido) no se descarga nada; URL de más de 500 caracteres | U | Rechazadas |
+| MU-04 | Descarga un archivo | U | Sí |
+| MU-05 | 404 sin reintento; 503 reintentable; 403 sin reintento | U | Sí |
+| MU-06 | No sigue redirecciones (el destino no recibe el pedido) | U | `redirect` |
+| MU-07 | Más de 10 MB: con `Content-Length` y sin él (se corta sin cargarlo entero) | U | `too_large` |
+| MU-08 | Archivo vacío | U | `empty` |
+| MU-09 | Servidor que no responde: corta por tiempo | U | `timeout` |
+| MU-10 | Puerto cerrado | U | `connection`, reintentable |
+| MU-11 | Reducción medida: positiva, negativa y con tope | U | Sí |
+| MU-12 | El comando solo corre con `--migrate-images`; lee `--retry-failed`, `--dry-run`, límite y concurrencia (con tope 8); un número inválido falla | U | Sí |
+| MI-01 | Éxito: fila COMPLETED con bytes y reducción, imagen ACTIVE de origen `CLOUDINARY_MIGRATION` con el dueño de la campaña, FK puesta, la API da `/media`, la URL vieja sigue en su columna; otra corrida no duplica ni vuelve a descargar | I | Sí |
+| MI-02 | Avatar y personaje; la del personaje se verifica con firma (el falso no entrega una privada sin firma) y la API la da firmada | I | Sí |
+| MI-03 | URL no permitida (otro host, http, otra cuenta, IP de metadatos): FAILED `url_not_allowed`, sin descargar ni crear imágenes; la API sigue dando la URL vieja | I | Sí |
+| MI-04 | 404: FAILED `not_found` con un solo intento, sin imágenes | I | Sí |
+| MI-05 | SVG descargado: lo frena Spring sin llegar al servicio; JPEG dañado: lo rechaza el servicio, la imagen queda DELETED y fuera del servicio | I | FAILED |
+| MI-06 | Error de conexión: se reintenta (2 fallas y éxito → COMPLETED en 3 intentos); si sigue, FAILED después de 3 | I | Sí |
+| MI-07 | `/media` caído: FAILED sin asignar; una corrida sin `--retry-failed` no la toca; con él, se completa y la imagen del intento anterior queda DELETED y fuera del servicio | I | Sí |
+| MI-08 | El usuario subió otra portada (o quitó la URL) después del inventario: SUPERSEDED, sin descargar, gana la del usuario | I | Sí |
+| MI-09 | Dos entidades con la misma URL: cada una con su imagen | I | Sí |
+| MI-10 | Corte a mitad de camino (fila STORED con una imagen PENDING en el servicio): la corrida siguiente la completa y descarta la del corte | I | Sí |
+| MI-11 | `--dry-run`: inventaria y no descarga | I | Sí |
+| MI-12 | Deshacer: con la FK en NULL la API vuelve a dar la URL de Cloudinary | I | Sí |
+| MI-13 | CHECK de V61 (tabla de origen, STORED sin imagen, COMPLETED sin datos, intentos negativos) y UNIQUE del inventario | I | Rechazados |
+
 ## 3. Resultados
 
 ### 3.1 Corridas
@@ -352,6 +455,15 @@ Los casos SH-01, SH-02, SH-07 y SH-08 (CSP del front) están en `globinMasterFro
 | 2026-12-08 (Reforma, Etapa 5) | `./mvnw verify` | ✅ **105 casos unitarios + 125 de integración, 0 fallos** (`PermissionMatrixIT` PM-01..09, `ErrorHandlingIT` ER-06..08, `GlobalExceptionHandlerTest` ER-09, `MigrationUpgradeIT` MG-01..03, EN-08; V57 sobre la base vacía); combinado 87,7 % de líneas y 75,7 % de ramas |
 | 2026-12-08 (Reforma, Etapa 5) | V57 sobre `goblinmaster` y `gm_test`, y MySQL 8.4.13 temporal | ✅ Conteos iguales antes y después en desarrollo; `gm_test` sin pérdidas; 8.4: 55 migraciones, validación y smoke. Huérfanos: 0 en 9 chequeos. |
 | 2026-12-08 (Reforma, Etapa 2) | V54 sobre la base de desarrollo (`goblinmaster`, con datos) | ✅ Esquema en versión 54 y validado por Hibernate; probado desde el navegador: guardar, leer desde otro navegador, "Empezar de cero" y 409 con una versión vieja |
+| 2026-12-12 (Imágenes, Etapa 1) | `image-service`: `npm run lint`, `typecheck`, `test:coverage`, `build`; `docker build` | ✅ **119 tests de Vitest, 0 fallos, 1 omitido** (permisos POSIX en Windows); cobertura 93,0 % de líneas y 81,5 % de ramas. IM-01 manual en Docker: persistencia al recrear el contenedor |
+| 2026-12-12 (Imágenes, Etapa 2) | `./mvnw verify` | ✅ **157 unitarios + 194 de integración, 0 fallos** (GU-01..21, GI-01..13, GK-01..05; V60 sobre la base vacía y desde V52 con datos) |
+| 2026-12-12 (Imágenes, Etapa 4) | `./mvnw verify` | ✅ **193 unitarios + 208 de integración, 0 fallos** (MU-01..12, MI-01..13, GK-06; V61 sobre la base vacía y desde V52 con datos) |
+| 2026-12-12 (Imágenes, Etapa 4) | V61 en una base descartable, en `goblinmaster` (con backup) y en `gm_test` (E2E: 59 + 1 omitido); `--migrate-images` real | ✅ Esquema en versión 61 y validado por Hibernate. Inventario: 1 URL; migrada (COMPLETED, 0 FAILED); las tres variantes responden por `/media` |
+| 2026-12-12 (Imágenes, Etapa 5) | `./mvnw verify` | ✅ **193 unitarios + 209 de integración, 0 fallos** (GI-14 nuevo; GK-01 con la caja de large de 1920 × 1920, contra la imagen Docker reconstruida) |
+| 2026-12-12 (Imágenes, Etapa 5) | `image-service`: `lint` / `typecheck` / `test:coverage` / `build` | ✅ **123 pasan + 1 omitida** (IP-06..08, IA-09, IS-04); 93,2 % de líneas y 82,7 % de ramas |
+| 2026-12-12 (Imágenes, Etapa 5) | Compose de producción `gm_prodtest` con el servicio de imágenes, `backup.sh`, `restore.sh` y `--check-images` | ✅ Ver `despliegue.md` 12.1 |
+| 2026-12-12 (Imágenes, Etapa 6) | V62 en una copia de `goblinmaster` (pasa) y en otra con una URL de Cloudinary sin migrar (la guarda la frena sin borrar nada); después en `goblinmaster` (con backup) y en `gm_test` (E2E) | ✅ |
+| 2026-12-12 (Imágenes, Etapa 6) | `./mvnw verify` | ✅ **151 unitarios + 196 de integración, 0 fallos**, sin Cloudinary ni el migrador (salen MU-01..12, MI-01..13 y GK-06; entra MG-04) |
 
 | Clase | Tipo | Tests | Casos |
 |---|:-:|:-:|---|
@@ -381,7 +493,12 @@ Los casos SH-01, SH-02, SH-07 y SH-08 (CSP del front) están en `globinMasterFro
 | `PermissionMatrixIT` | I | 9 | PM-01..09 (Etapa 5 de la reforma) |
 | `ErrorHandlingIT` | I | 3 | ER-06..08 |
 | `GlobalExceptionHandlerTest` | U | 1 | ER-09 |
-| `MigrationUpgradeIT` | I | 1 | MG-01..03 |
+| `MigrationUpgradeIT` | I | 2 | MG-01..04 |
+| `ImageUrlSignerTest`, `ImageUrlsTest`, `ImageFileValidatorTest`, `ImagesPropertiesTest` | U | 12 | GU-01..12 (imágenes propias, Etapa 2) |
+| `HttpImageServiceClientTest` | U | 9 | GU-13..21 |
+| `ImageUploadIT` | I | 13 | GI-01..13 |
+| `ImageServiceContractIT` | K | 5 | GK-01..05 (construye la imagen Docker de `image-service/`) |
+| `ImageCheckIT` | I | 1 | GI-14 (control después de restaurar, Etapa 5) |
 
 Las cantidades son las de la Fase 8.
 
@@ -402,6 +519,12 @@ Reforma, Etapa 2: solo unitarios 12,8 % de líneas y 17,4 % de ramas; **combinad
 Reforma, Etapa 3: solo unitarios 13,2 % de líneas y 15,4 % de ramas; solo integración 81,2 % y 61,8 %; **combinado 83,0 % y 69,1 %**.
 
 Reforma, Etapa 4: solo unitarios 17,1 % de líneas y 23,4 % de ramas; solo integración 82,6 % y 64,3 %; **combinado 85,0 % y 74,3 %**. El paquete `dice`: 97,9 % y 93,6 %.
+
+Imágenes, Etapa 4: solo unitarios 21,1 % de líneas y 25,7 % de ramas; solo integración 88,1 % y 70,2 %; **combinado 91,5 % y 79,9 %**. El paquete `common/images/migration`: 87,9 % y 77,8 %.
+
+Imágenes, Etapa 5: solo unitarios 21,0 % de líneas y 25,6 % de ramas; solo integración 88,0 % y 70,0 %; **combinado 91,4 % y 79,7 %**.
+
+Imágenes, Etapa 6: solo unitarios 19,8 % de líneas y 23,2 % de ramas; solo integración 90,0 % y 73,9 %; **combinado 91,8 % y 80,5 %**.
 
 ### 3.3 Fallos reales encontrados
 

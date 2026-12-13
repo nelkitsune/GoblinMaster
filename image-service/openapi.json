@@ -1,0 +1,1041 @@
+{
+  "openapi": "3.0.3",
+  "info": {
+    "title": "Goblin Master — servicio de imágenes",
+    "version": "1.0.0",
+    "description": "Valida, convierte a WebP, genera variantes (thumb 300×300, standard 1200×1200, large 1920×1920; WebP calidad 75, 80 y 80), guarda y sirve imágenes. Las rutas /internal las usa solo el backend de Spring."
+  },
+  "components": {
+    "securitySchemes": {
+      "serviceToken": {
+        "type": "http",
+        "scheme": "bearer",
+        "description": "IMAGE_SERVICE_TOKEN"
+      }
+    },
+    "schemas": {}
+  },
+  "paths": {
+    "/internal/images/{category}/{id}": {
+      "put": {
+        "summary": "Subir una imagen",
+        "tags": [
+          "internal"
+        ],
+        "description": "Cuerpo: el archivo crudo (`Content-Type: application/octet-stream`). Valida, genera las variantes WebP y guarda. Idempotente por id: el mismo archivo devuelve 200 con la imagen existente; otro archivo con el mismo id, 409.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "public",
+                "signed"
+              ],
+              "default": "public"
+            },
+            "in": "query",
+            "name": "visibility",
+            "required": false
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "users",
+                "campaigns",
+                "characters",
+                "misc"
+              ]
+            },
+            "in": "path",
+            "name": "category",
+            "required": true
+          },
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+            },
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "description": "UUID v4 que genera Spring"
+          }
+        ],
+        "security": [
+          {
+            "serviceToken": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "category": {
+                      "type": "string",
+                      "enum": [
+                        "users",
+                        "campaigns",
+                        "characters",
+                        "misc"
+                      ]
+                    },
+                    "visibility": {
+                      "type": "string",
+                      "enum": [
+                        "public",
+                        "signed"
+                      ]
+                    },
+                    "format": {
+                      "type": "string",
+                      "enum": [
+                        "webp"
+                      ]
+                    },
+                    "width": {
+                      "type": "integer"
+                    },
+                    "height": {
+                      "type": "integer"
+                    },
+                    "hasAlpha": {
+                      "type": "boolean"
+                    },
+                    "originalBytes": {
+                      "type": "integer"
+                    },
+                    "storedBytes": {
+                      "type": "integer"
+                    },
+                    "variants": {
+                      "type": "object",
+                      "properties": {
+                        "thumb": {
+                          "type": "object",
+                          "properties": {
+                            "path": {
+                              "type": "string"
+                            },
+                            "width": {
+                              "type": "integer"
+                            },
+                            "height": {
+                              "type": "integer"
+                            },
+                            "bytes": {
+                              "type": "integer"
+                            },
+                            "sameAs": {
+                              "type": "string",
+                              "enum": [
+                                "thumb",
+                                "standard",
+                                "large"
+                              ]
+                            }
+                          }
+                        },
+                        "standard": {
+                          "type": "object",
+                          "properties": {
+                            "path": {
+                              "type": "string"
+                            },
+                            "width": {
+                              "type": "integer"
+                            },
+                            "height": {
+                              "type": "integer"
+                            },
+                            "bytes": {
+                              "type": "integer"
+                            },
+                            "sameAs": {
+                              "type": "string",
+                              "enum": [
+                                "thumb",
+                                "standard",
+                                "large"
+                              ]
+                            }
+                          }
+                        },
+                        "large": {
+                          "type": "object",
+                          "properties": {
+                            "path": {
+                              "type": "string"
+                            },
+                            "width": {
+                              "type": "integer"
+                            },
+                            "height": {
+                              "type": "integer"
+                            },
+                            "bytes": {
+                              "type": "integer"
+                            },
+                            "sameAs": {
+                              "type": "string",
+                              "enum": [
+                                "thumb",
+                                "standard",
+                                "large"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    },
+                    "createdAt": {
+                      "type": "string",
+                      "format": "date-time"
+                    },
+                    "processing": {
+                      "type": "object",
+                      "properties": {
+                        "processingMs": {
+                          "type": "integer"
+                        },
+                        "reductionPct": {
+                          "type": "number"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "category": {
+                      "type": "string",
+                      "enum": [
+                        "users",
+                        "campaigns",
+                        "characters",
+                        "misc"
+                      ]
+                    },
+                    "visibility": {
+                      "type": "string",
+                      "enum": [
+                        "public",
+                        "signed"
+                      ]
+                    },
+                    "format": {
+                      "type": "string",
+                      "enum": [
+                        "webp"
+                      ]
+                    },
+                    "width": {
+                      "type": "integer"
+                    },
+                    "height": {
+                      "type": "integer"
+                    },
+                    "hasAlpha": {
+                      "type": "boolean"
+                    },
+                    "originalBytes": {
+                      "type": "integer"
+                    },
+                    "storedBytes": {
+                      "type": "integer"
+                    },
+                    "variants": {
+                      "type": "object",
+                      "properties": {
+                        "thumb": {
+                          "type": "object",
+                          "properties": {
+                            "path": {
+                              "type": "string"
+                            },
+                            "width": {
+                              "type": "integer"
+                            },
+                            "height": {
+                              "type": "integer"
+                            },
+                            "bytes": {
+                              "type": "integer"
+                            },
+                            "sameAs": {
+                              "type": "string",
+                              "enum": [
+                                "thumb",
+                                "standard",
+                                "large"
+                              ]
+                            }
+                          }
+                        },
+                        "standard": {
+                          "type": "object",
+                          "properties": {
+                            "path": {
+                              "type": "string"
+                            },
+                            "width": {
+                              "type": "integer"
+                            },
+                            "height": {
+                              "type": "integer"
+                            },
+                            "bytes": {
+                              "type": "integer"
+                            },
+                            "sameAs": {
+                              "type": "string",
+                              "enum": [
+                                "thumb",
+                                "standard",
+                                "large"
+                              ]
+                            }
+                          }
+                        },
+                        "large": {
+                          "type": "object",
+                          "properties": {
+                            "path": {
+                              "type": "string"
+                            },
+                            "width": {
+                              "type": "integer"
+                            },
+                            "height": {
+                              "type": "integer"
+                            },
+                            "bytes": {
+                              "type": "integer"
+                            },
+                            "sameAs": {
+                              "type": "string",
+                              "enum": [
+                                "thumb",
+                                "standard",
+                                "large"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    },
+                    "createdAt": {
+                      "type": "string",
+                      "format": "date-time"
+                    },
+                    "processing": {
+                      "type": "object",
+                      "properties": {
+                        "processingMs": {
+                          "type": "integer"
+                        },
+                        "reductionPct": {
+                          "type": "number"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "get": {
+        "summary": "Metadatos de una imagen",
+        "tags": [
+          "internal"
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "users",
+                "campaigns",
+                "characters",
+                "misc"
+              ]
+            },
+            "in": "path",
+            "name": "category",
+            "required": true
+          },
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+            },
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "description": "UUID v4 que genera Spring"
+          }
+        ],
+        "security": [
+          {
+            "serviceToken": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "category": {
+                      "type": "string",
+                      "enum": [
+                        "users",
+                        "campaigns",
+                        "characters",
+                        "misc"
+                      ]
+                    },
+                    "visibility": {
+                      "type": "string",
+                      "enum": [
+                        "public",
+                        "signed"
+                      ]
+                    },
+                    "format": {
+                      "type": "string",
+                      "enum": [
+                        "webp"
+                      ]
+                    },
+                    "width": {
+                      "type": "integer"
+                    },
+                    "height": {
+                      "type": "integer"
+                    },
+                    "hasAlpha": {
+                      "type": "boolean"
+                    },
+                    "originalBytes": {
+                      "type": "integer"
+                    },
+                    "storedBytes": {
+                      "type": "integer"
+                    },
+                    "variants": {
+                      "type": "object",
+                      "properties": {
+                        "thumb": {
+                          "type": "object",
+                          "properties": {
+                            "path": {
+                              "type": "string"
+                            },
+                            "width": {
+                              "type": "integer"
+                            },
+                            "height": {
+                              "type": "integer"
+                            },
+                            "bytes": {
+                              "type": "integer"
+                            },
+                            "sameAs": {
+                              "type": "string",
+                              "enum": [
+                                "thumb",
+                                "standard",
+                                "large"
+                              ]
+                            }
+                          }
+                        },
+                        "standard": {
+                          "type": "object",
+                          "properties": {
+                            "path": {
+                              "type": "string"
+                            },
+                            "width": {
+                              "type": "integer"
+                            },
+                            "height": {
+                              "type": "integer"
+                            },
+                            "bytes": {
+                              "type": "integer"
+                            },
+                            "sameAs": {
+                              "type": "string",
+                              "enum": [
+                                "thumb",
+                                "standard",
+                                "large"
+                              ]
+                            }
+                          }
+                        },
+                        "large": {
+                          "type": "object",
+                          "properties": {
+                            "path": {
+                              "type": "string"
+                            },
+                            "width": {
+                              "type": "integer"
+                            },
+                            "height": {
+                              "type": "integer"
+                            },
+                            "bytes": {
+                              "type": "integer"
+                            },
+                            "sameAs": {
+                              "type": "string",
+                              "enum": [
+                                "thumb",
+                                "standard",
+                                "large"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    },
+                    "createdAt": {
+                      "type": "string",
+                      "format": "date-time"
+                    },
+                    "processing": {
+                      "type": "object",
+                      "properties": {
+                        "processingMs": {
+                          "type": "integer"
+                        },
+                        "reductionPct": {
+                          "type": "number"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "summary": "Borrar una imagen y sus variantes",
+        "tags": [
+          "internal"
+        ],
+        "description": "Spring comprueba antes que ninguna entidad la use. 404 si no existía (para Spring, ya está borrada).",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "users",
+                "campaigns",
+                "characters",
+                "misc"
+              ]
+            },
+            "in": "path",
+            "name": "category",
+            "required": true
+          },
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+            },
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "description": "UUID v4 que genera Spring"
+          }
+        ],
+        "security": [
+          {
+            "serviceToken": []
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Default Response"
+          },
+          "401": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/internal/images/{category}": {
+      "get": {
+        "summary": "Listar imágenes creadas antes de una fecha",
+        "tags": [
+          "internal"
+        ],
+        "description": "Para buscar huérfanas: Spring compara con su tabla `images` y borra las que no conoce.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            },
+            "in": "query",
+            "name": "olderThan",
+            "required": true
+          },
+          {
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 1000,
+              "default": 500
+            },
+            "in": "query",
+            "name": "limit",
+            "required": false
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "users",
+                "campaigns",
+                "characters",
+                "misc"
+              ]
+            },
+            "in": "path",
+            "name": "category",
+            "required": true
+          }
+        ],
+        "security": [
+          {
+            "serviceToken": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "items": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string"
+                          },
+                          "createdAt": {
+                            "type": "string"
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/media/{category}/{id}/{variant}": {
+      "get": {
+        "summary": "Obtener una variante",
+        "tags": [
+          "media"
+        ],
+        "description": "Devuelve `image/webp`. Las imágenes privadas requieren `exp`, `kid` y `sig` (URL firmada por Spring). Cualquier error responde 404.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string"
+            },
+            "in": "query",
+            "name": "exp",
+            "required": false,
+            "description": "Vencimiento, en segundos desde 1970"
+          },
+          {
+            "schema": {
+              "type": "string"
+            },
+            "in": "query",
+            "name": "kid",
+            "required": false,
+            "description": "Clave usada para firmar"
+          },
+          {
+            "schema": {
+              "type": "string"
+            },
+            "in": "query",
+            "name": "sig",
+            "required": false,
+            "description": "HMAC-SHA256 en base64url"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "users",
+                "campaigns",
+                "characters",
+                "misc"
+              ]
+            },
+            "in": "path",
+            "name": "category",
+            "required": true
+          },
+          {
+            "schema": {
+              "type": "string"
+            },
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "description": "UUID v4"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "thumb",
+                "standard",
+                "large"
+              ]
+            },
+            "in": "path",
+            "name": "variant",
+            "required": true
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response"
+          }
+        }
+      }
+    }
+  },
+  "tags": [
+    {
+      "name": "internal",
+      "description": "Solo para el backend (token de servicio)"
+    },
+    {
+      "name": "media",
+      "description": "Entrega al navegador"
+    }
+  ]
+}

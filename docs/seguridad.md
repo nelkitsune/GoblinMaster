@@ -14,7 +14,8 @@ Todo lo que se informa acá se ejecutó. Cuando algo no se pudo verificar, se di
 
 ```
 Navegador ──https──▶ Next.js (front, mismo origen) ──/api, /auth──▶ Spring Boot (API) ──▶ MySQL
-            cookies: gm_session (HttpOnly), gm_auth, XSRF-TOKEN, NEXT_LOCALE
+            cookies: gm_session (HttpOnly), gm_auth, XSRF-TOKEN, NEXT_LOCALE      │ /internal (token)
+Navegador ──https──▶ /media/* ─────────────────────────────────────▶ image-service ◀┘
 ```
 
 - **Mismo origen:** el navegador solo le habla a Next. Next reenvía `/api/*` y `/auth/*` al backend (`rewrites` hacia `BACKEND_URL`), así que las cookies son de primera parte.
@@ -26,6 +27,7 @@ Navegador ──https──▶ Next.js (front, mismo origen) ──/api, /auth�
   - Spring Security separa lo público de lo autenticado;
   - los servicios validan dueño, miembro o ADMIN (`CampaignAccessService` y los `requireEditable` del contenido casero);
   - el rol se lee siempre de la base, nunca del token.
+- **Imágenes:** las procesa y entrega un servicio propio (`image-service`). Spring es el único que le escribe, por `/internal/*` con un token Bearer (comparación en tiempo constante); el navegador solo llega a `/media/*`. Ver la sección 4.1.
 
 ## 2. Base de datos
 
@@ -87,9 +89,10 @@ MySQL informa la violación con el error 3819, que Spring no clasifica como viol
 
 ### 2.4 Datos personales en la base
 
-- **Se guarda:** email, username, hash BCrypt de la contraseña, rol, `user_code`, biografía, avatar (URL y `public_id` de Cloudinary), idioma, `created_at` y, si hubo baja, `deleted_at`.
+- **Se guarda:** email, username, hash BCrypt de la contraseña, rol, `user_code`, biografía, avatar (por FK a `images`; los archivos están en el servicio de imágenes), idioma, `created_at` y, si hubo baja, `deleted_at`.
 - **No se guarda:** IPs, user agents ni ningún otro rastreo. El límite de intentos guarda IPs y emails **solo en memoria**, por un máximo de una hora, y nunca los escribe en la base ni en los logs.
-- **Baja:** el usuario queda anonimizado (`deleted-<id>@invalid`) y su avatar se borra de Cloudinary.
+- **Baja:** el usuario queda anonimizado (`deleted-<id>@invalid`) y su avatar propio se borra del servicio de imágenes. Las URL de Cloudinary de antes de la migración solo quedan en `image_migrations`, como registro para borrar esos archivos de la cuenta vieja.
+- **Imágenes:** el servicio descarta todos los metadatos al procesar (EXIF, GPS, XMP, ICC): una foto con ubicación no la publica. El nombre del archivo es un UUID, nunca el nombre original.
 
 ## 3. Cabeceras de seguridad
 
@@ -101,7 +104,7 @@ La CSP lleva un nonce distinto en cada petición y la arma `src/middleware.ts` (
 default-src 'self';
 script-src 'self' 'nonce-<aleatorio>' 'strict-dynamic';
 style-src 'self' 'unsafe-inline';
-img-src 'self' data: blob: https://res.cloudinary.com;
+img-src 'self' data: blob:;
 font-src 'self';
 connect-src 'self';
 object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'
@@ -141,11 +144,11 @@ El plan proponía dejar CORS solo para desarrollo. **La prueba mostró que no se
 
 **Regla:** `CORS_ALLOWED_ORIGINS` tiene que contener el origen público del front (por ejemplo `https://goblinmaster.example`) y nada más. Así funciona además como un segundo control contra CSRF: una escritura con un `Origin` ajeno recibe 403 antes de llegar al controlador (SH-05).
 
-## 4. XSS
+## 4. XSS y archivos subidos
 
 - No hay `dangerouslySetInnerHTML`, `innerHTML`, `eval` ni `new Function` en el front (búsqueda en `src/`).
 - Todo el contenido, incluido el homebrew, se muestra como texto: React lo escapa.
-- Las únicas URLs que vienen del backend son `imageUrl` y `avatar_url`. Las escribe **solo el servidor**, con la `secure_url` que devuelve Cloudinary; ningún DTO de entrada las acepta.
+- Las únicas URLs que vienen del backend son `imageUrl` y `avatarUrl`. Las arma **solo el servidor** (`ImageUrls`: siempre `/media/...` propio); ningún DTO de entrada las acepta.
 - Los `href` dinámicos se arman con rutas internas e ids numéricos.
 - Si apareciera un XSS igual:
   - la CSP le impide cargar o ejecutar scripts sin nonce;
@@ -185,7 +188,7 @@ En su lugar se consultó la API pública de [OSV.dev](https://osv.dev), que reú
 - **Spring Boot:** 3.5.6 → 3.5.16, el último parche de la rama 3.5.
 - **jjwt:** 0.11.5 → 0.13.0. La API cambió y se ajustó `JwtService`. El algoritmo se fija en HS256: con `signWith(key)` solo, jjwt lo elegiría según el largo de la clave.
 - **Versiones fijadas por propiedad:** `tomcat.version`, `jackson-bom.version`, `log4j2.version` y `commons-lang3.version`, con los parches de las vulnerabilidades críticas y altas de Tomcat y de las altas de Jackson. Al subir Spring Boot hay que revisar si siguen haciendo falta.
-- **`httpclient`:** 4.4 → 4.5.14 en `dependencyManagement`. Llega por `cloudinary-http44` (CVE-2020-13956).
+- **`httpclient`:** se fijaba en 4.5.14 por `cloudinary-http44` (CVE-2020-13956). Desde el retiro de Cloudinary (V62) ya no es una dependencia.
 
 **Pendientes aceptados (no aplican a esta API):**
 
@@ -198,6 +201,15 @@ En su lugar se consultó la API pública de [OSV.dev](https://osv.dev), que reú
 Los tres están corregidos solo en Spring Framework 7.0.9, que llega con Spring Boot 4. Se buscaron en el código y en el `pom.xml` y no aparecen.
 
 **Flyway:** sigue en 11.7.2, porque Spring Boot 3.5.16 no lo sube. El aviso de compatibilidad con MySQL > 8.1 continúa; no afecta a MySQL 8.0.
+
+### 4.1 Imágenes
+
+- **Validación en dos capas.** Spring rechaza rápido lo vacío, lo de más de 5 MB y lo que no tiene la firma binaria de JPEG, PNG o WebP. El servicio vuelve a validar: firma, cabecera IHDR de PNG, que sharp lea el mismo formato que dice la firma, sin animación, de 16 a 8000 px, hasta 40 megapíxeles y proporción de 10:1 como máximo. **El SVG se rechaza** por su firma, antes de llegar a sharp. Lo que se guarda es siempre un WebP recodificado, nunca el archivo subido.
+- **Entrega:** `/media` responde con `Content-Type: image/webp`, `nosniff`, `X-Robots-Tag: noindex` y `Content-Security-Policy: default-src 'none'; sandbox`. Cualquier error es 404, sin distinguir causas.
+- **Privacidad:** los retratos de personajes solo se entregan con una URL firmada (HMAC-SHA256, con `kid` para rotar las claves) que vence entre 12 y 24 h; nunca hay URL firmadas permanentes. La firma va en la query y el servicio no registra la query. Los avatares y portadas son públicos por UUID.
+- **Sin acceso desde afuera a lo interno:** en producción Caddy publica solo `/media/*`; `/internal` responde 401 sin el token. El contenedor corre sin puertos publicados, con el sistema de archivos de solo lectura salvo el volumen, sin *capabilities* y con tope de memoria.
+- **Abuso:** límite por IP en `/media` (600 por minuto) y en `/internal`; cola de procesamiento con tope (2 a la vez, 10 en espera; después, 503) y tiempo máximo por imagen.
+- **Migración desde Cloudinary (SSRF, ya retirada):** el comando, que existió hasta V62, solo descargaba de `https://res.cloudinary.com/{CLOUDINARY_CLOUD_NAME}/image/upload/…` (host exacto, sin usuario, puerto, query, `..` ni codificaciones), sin seguir redirecciones y hasta 10 MB.
 
 ## 6. Matriz de amenazas
 
@@ -212,7 +224,7 @@ Probabilidad e impacto se estiman después de las defensas: **A** alta · **M** 
 | T5 | **IDOR** (ver o tocar datos de otra campaña o usuario) | `CampaignAccessService` y `requireEditable` en cada endpoint; ids ajenos dan 403 o 404 | CA-*, PE-*, CO-* | B |
 | T6 | **Enumeración de usuarios o emails** | Miembros por `user_code`; ningún email ajeno en las respuestas; login con mensaje genérico | CA-07, CA-08, AU-05 | **M**: el registro dice si un email existe (S8). Cerrarlo exige verificar el email por correo |
 | T7 | **Escalada de privilegios** | El rol sale de la base; `PATCH /me` no acepta `role` ni `email`; `@PreAuthorize` en la administración | US-02, US-04, E-02 | B |
-| T8 | **Subida de archivos maliciosos** | Tamaño máximo de 5 MB; *magic bytes* de JPEG, PNG y WebP; los archivos se guardan en Cloudinary, no en el servidor | `CloudinaryServiceTest` | B |
+| T8 | **Subida de archivos maliciosos** | 5 MB; firma binaria en Spring y en el servicio; SVG rechazado; sharp con límites de píxeles; se guarda solo un WebP recodificado y sin metadatos; `/media` con CSP `sandbox` y `nosniff` | `ImageFileValidatorTest`, `ImageUploadIT`, `image-service` (`security.test.ts`, `validator.test.ts`) | B |
 | T9 | **Inyección SQL** | JPQL, Criteria y `JdbcTemplate` con parámetros; nunca SQL concatenado | Revisión de código | B |
 | T10 | **Clickjacking** | `frame-ancestors 'none'` y `X-Frame-Options: DENY` en el front y en la API | SH-03, SH-08 | B |
 | T11 | **Fuga de información en errores** | El handler no devuelve mensajes internos; los errores no previstos dan un 500 genérico con log | ER-01..03, ER-05. ER-04 (500 genérico) se revisó a mano | B |
@@ -220,6 +232,8 @@ Probabilidad e impacto se estiman después de las defensas: **A** alta · **M** 
 | T13 | **Dependencias vulnerables** | `npm audit` en 0; OSV sin avisos aplicables | Esta sección | B. Requiere revisarlo de nuevo en cada actualización |
 | T14 | **Secretos expuestos** | `.env` fuera de git; `.env.example` sin valores | Escaneo del árbol (Fase 1) | B. Los secretos se rotan si alguna vez se versionan por error |
 | T15 | **Intercepción en tránsito** | HSTS; cookies `Secure` con `AUTH_COOKIE_SECURE=true` | SH-04 | **M** hasta la Fase 8: HTTPS en el proxy y `useSSL` en la conexión a MySQL (S15) |
+| T16 | **Acceso a imágenes privadas** | URL firmada que vence (12 a 24 h); PNJ oculto sin URL; errores de `/media` siempre 404 | `ImageUrlSignerTest`, `ImageServiceContractIT`, `image-service` (`security.test.ts`) | B. Una URL firmada filtrada sirve hasta que vence |
+| T17 | **SSRF en la migración de imágenes** | Solo la cuenta propia de Cloudinary, sin redirecciones, tope de 10 MB | `LegacyUrlPolicyTest` (24 casos) y `HttpLegacyImageDownloaderTest`, mientras existió | — (retirado en V62 junto con el migrador) |
 
 ## 7. Pendientes de seguridad
 

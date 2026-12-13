@@ -42,7 +42,7 @@ class CharacterServiceTest {
         access = mock(CampaignAccessService.class);
         campaignCharacters = mock(CampaignCharacterRepository.class);
         service = new CharacterService(characters, mock(UserRepository.class), userService, access, campaignCharacters,
-                mock(ApplicationEventPublisher.class));
+                mock(ApplicationEventPublisher.class), mock(ar.utn.tup.goblinmaster.common.images.ImageUrls.class));
 
         npc = Character.builder().id(10L).createdBy(creator).name("Goblin").maxHp(7).baseInitiative(2).isNpc(true).build();
         when(characters.findByIdAndDeletedAtIsNull(10L)).thenReturn(Optional.of(npc));

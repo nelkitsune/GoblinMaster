@@ -21,6 +21,7 @@ import org.testcontainers.containers.MySQLContainer;
 @SpringBootTest
 @AutoConfigureMockMvc
 @ActiveProfiles("test")
+@org.springframework.context.annotation.Import(ImageTestConfig.class)
 public abstract class AbstractIntegrationTest {
 
     @ServiceConnection

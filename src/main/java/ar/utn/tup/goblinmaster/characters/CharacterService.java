@@ -39,10 +39,13 @@ public class CharacterService {
     private final CampaignAccessService access;
     private final CampaignCharacterRepository campaignCharacters;
     private final ApplicationEventPublisher events;
+    private final ar.utn.tup.goblinmaster.common.images.ImageUrls imageUrls;
 
     public CharacterService(CharacterRepository characters, UserRepository users, UserService userService,
                             CampaignAccessService access, CampaignCharacterRepository campaignCharacters,
-                            ApplicationEventPublisher events) {
+                            ApplicationEventPublisher events,
+                            ar.utn.tup.goblinmaster.common.images.ImageUrls imageUrls) {
+        this.imageUrls = imageUrls;
         this.characters = characters;
         this.users = users;
         this.userService = userService;
@@ -150,13 +153,13 @@ public class CharacterService {
         events.publishEvent(TreasuryChanged.wallets(campaignId, Set.of()));
     }
 
-    /** Guarda la imagen del personaje y devuelve el id de Cloudinary de la anterior (para borrarla). */
+    /** Guarda la imagen del personaje y devuelve la anterior (para borrarla después del commit). */
     @Transactional
-    public String updateImage(Long id, String url, String publicId, Authentication auth) {
+    public ar.utn.tup.goblinmaster.common.images.Image setImage(Long id,
+            ar.utn.tup.goblinmaster.common.images.Image image, Authentication auth) {
         Character c = requireManageable(id, auth);
-        String previous = c.getImagePublicId();
-        c.setImageUrl(url);
-        c.setImagePublicId(publicId);
+        var previous = c.getImage();
+        c.setImage(image);
         characters.save(c);
         return previous;
     }
@@ -233,7 +236,7 @@ public class CharacterService {
                 c.getMaxHp(),
                 c.getBaseInitiative(),
                 c.getIsNpc(),
-                c.getImageUrl(),
+                imageUrls.url(c.getImage()),
                 c.getDescription(),
                 c.getRace(),
                 c.getCharacterClass(),

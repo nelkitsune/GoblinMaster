@@ -58,10 +58,13 @@ public class CharacterSheetService {
     private final UserService userService;
     private final UserRepository users;
     private final ApplicationEventPublisher events;
+    private final ar.utn.tup.goblinmaster.common.images.ImageUrls imageUrls;
 
     public CharacterSheetService(CampaignAccessService access, CampaignCharacterRepository links,
                                  CharacterAttributeRepository attributes, CharacterNoteRepository notes,
-                                 UserService userService, UserRepository users, ApplicationEventPublisher events) {
+                                 UserService userService, UserRepository users, ApplicationEventPublisher events,
+                                 ar.utn.tup.goblinmaster.common.images.ImageUrls imageUrls) {
+        this.imageUrls = imageUrls;
         this.access = access;
         this.links = links;
         this.attributes = attributes;
@@ -118,7 +121,7 @@ public class CharacterSheetService {
                 ch.getUser() != null ? ch.getUser().getId() : null,
                 ch.getUser() != null ? ch.getUser().getUsername() : null,
                 ch.getName(), Boolean.TRUE.equals(ch.getIsNpc()), ch.getMaxHp(), ch.getBaseInitiative(),
-                ch.getImageUrl(), ch.getDescription(), ch.getRace(), ch.getCharacterClass(), ch.getLevel(),
+                imageUrls.url(ch.getImage()), ch.getDescription(), ch.getRace(), ch.getCharacterClass(), ch.getLevel(),
                 ch.getAffiliation(), ch.getLocation(), ch.getExtraInfo(), ch.getUpdatedAt(),
                 ctx.link().isVisibleToPlayers(), ctx.dm(), ctx.canManage() && ctx.active(), !ctx.active(), attrs);
     }

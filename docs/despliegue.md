@@ -10,13 +10,15 @@ Antes de publicar hay que completar los documentos legales (`globinMasterFront/c
 flowchart LR
     U[Navegador] -- HTTPS 443 --> C[Caddy<br/>certificado automático]
     C -- HTTP, red interna --> W[web<br/>Next.js standalone]
+    C -- /media --> I[images<br/>image-service]
     W -- /api y /auth --> A[api<br/>Spring Boot, perfil prod]
     A -- TLS 1.3 --> D[(db<br/>MySQL 8.0)]
-    A -. imágenes .-> CL[Cloudinary]
-    U -. imágenes .-> CL
+    A -- /internal, con token --> I
+    I --> V[(volumen images_data)]
 ```
 
-- **Solo Caddy publica puertos (80 y 443).** El backend y la base no son accesibles desde Internet. La base está en una red interna que solo ve el backend.
+- **Solo Caddy publica puertos (80 y 443).** El backend, la base y el servicio de imágenes no son accesibles desde Internet. La base está en una red interna que solo ven el backend y el servicio de imágenes (que no la usa).
+- **Imágenes:** Caddy pasa `/media/*` directo al servicio de imágenes, sin pasar por Next. Las rutas `/internal` del servicio no se publican: solo las usa el backend, con `IMAGE_SERVICE_TOKEN`. El contenedor corre con el sistema de archivos de solo lectura (salvo su volumen), sin *capabilities*, como usuario `node` y con 512 MB de memoria como tope (`IMAGES_MEM_LIMIT`). El diseño está en [`arquitectura.md`](arquitectura.md#6-imágenes).
 - **El navegador habla solo con el front.** Next reenvía `/api/*` y `/auth/*` al backend, así que las cookies son de primera parte.
 - **MySQL exige conexiones cifradas** (`--require-secure-transport=ON`). El backend se conecta con `sslMode=REQUIRED`.
 - **Caddy reemplaza el `X-Forwarded-For` que manda el cliente por su IP real.** Por eso el límite de intentos del backend no se puede engañar con una cabecera falsa (verificado, ver la sección 12).
@@ -27,7 +29,8 @@ Archivos (en `GoblinMaster/`):
 |---|---|
 | `Dockerfile` | Imagen del backend: compila con JDK 21 y corre con JRE 21, usuario sin privilegios |
 | `../globinMasterFront/Dockerfile` | Imagen del front: Next en modo standalone, usuario `node` |
-| `deploy/docker-compose.prod.yml` | Los cuatro servicios, con chequeos de salud y tope de logs |
+| `image-service/Dockerfile` | Imagen del servicio de imágenes: Node 24, usuario `node`, código de solo lectura |
+| `deploy/docker-compose.prod.yml` | Los cinco servicios, con chequeos de salud y tope de logs |
 | `deploy/caddy/` | Imagen de Caddy con su `Caddyfile` |
 | `deploy/.env.production.example` | Variables a completar (ver [`variables-entorno.md`](variables-entorno.md)) |
 | `deploy/backup.sh`, `deploy/restore.sh` | Copias de seguridad y restauración |
@@ -36,7 +39,8 @@ Archivos (en `GoblinMaster/`):
 ## 2. Requisitos del servidor
 
 - **Sistema y Docker:** Linux con Docker Engine y Docker Compose v2.
-- **Memoria:** 2 GB de RAM como mínimo. MySQL y la JVM son lo que más usa; se puede limitar la JVM con `JAVA_TOOL_OPTIONS=-XX:MaxRAMPercentage=60`.
+- **Memoria:** 2 GB de RAM como mínimo. MySQL y la JVM son lo que más usa; se puede limitar la JVM con `JAVA_TOOL_OPTIONS=-XX:MaxRAMPercentage=60`. El servicio de imágenes usa unos 90 MB en reposo y llegó a 207 MB procesando con la cola llena (tope del contenedor: 512 MB).
+- **Disco:** además de la base y las copias, el volumen de imágenes. En la medición, cada imagen ocupó entre 9 y 608 KB con sus variantes (ver [`arquitectura.md`](arquitectura.md#64-variantes-y-medición)).
 - **Puertos y DNS:** los puertos 80 y 443 libres y abiertos en el firewall, y un dominio con un registro DNS **A** (y **AAAA** si hay IPv6) que apunte al servidor.
 - **Repositorios:** los dos, uno al lado del otro:
 
@@ -60,6 +64,8 @@ chmod 600 .env.production
 # Completar .env.production. Para los secretos:
 openssl rand -base64 48   # JWT_SECRET
 openssl rand -base64 24   # MYSQL_ROOT_PASSWORD y DB_PASSWORD (uno distinto cada vez)
+openssl rand -base64 48   # IMAGE_SERVICE_TOKEN
+openssl rand -base64 48   # el secreto de IMAGE_URL_SIGNING_KEYS, como k1:<secreto>
 
 # Compilar y levantar. La primera vez tarda varios minutos.
 docker compose -f docker-compose.prod.yml --env-file .env.production up -d --build
@@ -86,12 +92,16 @@ docker compose -f docker-compose.prod.yml --env-file .env.production \
 
 | Comprobación | Esperado |
 |---|---|
-| `docker compose ... ps` | Los cuatro servicios `Up` y `healthy` (Caddy no tiene chequeo propio) |
+| `docker compose ... ps` | Los cinco servicios `Up` y `healthy` (Caddy no tiene chequeo propio) |
 | `https://<dominio>/` | 200, con candado válido |
 | `http://<dominio>/` | Redirige a `https://` (308) |
 | `https://<dominio>/conjuros`, buscar "bola" | Resultados |
 | Registro e inicio de sesión | Funciona; las cookies tienen `Secure` |
 | `https://<dominio>/actuator/health` | 404: el chequeo de salud no es público |
+| Subir un avatar desde el perfil | Se ve; su URL empieza con `/media/users/` |
+| `https://<dominio>/internal/images/users` | 404: las rutas internas del servicio no son públicas |
+
+**Una base con imágenes en Cloudinary** (de antes de V60) no puede pasar directo a esta versión: V62 se niega a borrar las columnas viejas si queda alguna entidad sin migrar. Ver [`arquitectura.md`](arquitectura.md#65-retiro-de-cloudinary).
 
 ## 4. HTTPS
 
@@ -105,6 +115,8 @@ Caddy pide el certificado a Let's Encrypt la primera vez y lo renueva solo. Los 
 
 - `.env.production` **no se versiona** (`deploy/.gitignore`) y queda con permisos `600`. Las imágenes no incluyen secretos: los `.dockerignore` excluyen `.env*` y `deploy/`.
 - **`JWT_SECRET`:** cambiarlo invalida todas las sesiones (todos tienen que volver a entrar). Hacerlo si se sospecha una filtración.
+- **`IMAGE_SERVICE_TOKEN`:** lo comparten el backend y el servicio de imágenes; cambiarlo exige reiniciar los dos.
+- **`IMAGE_URL_SIGNING_KEYS`:** para rotar sin cortar las URL de personajes ya entregadas, agregá la clave nueva adelante (`k2:<nuevo>,k1:<viejo>`) y sacá la vieja después de 24 h, cuando ya vencieron las firmadas con ella.
 - Usá valores **nuevos** en producción, nunca los de desarrollo.
 - **Copias de seguridad:** contienen datos personales. Guardalas cifradas y con acceso restringido (ver la sección 9).
 
@@ -149,8 +161,20 @@ Las imágenes viejas ocupan disco. Borralas cuando ya no las necesites: `docker 
 
 ## 9. Copias de seguridad
 
-- **Crear una copia:** `deploy/backup.sh` vuelca la base con `mysqldump --single-transaction`, sin frenar el sitio. La comprime, comprueba que esté completa (si no, la descarta) y borra las copias de más de `BACKUP_RETENTION_DAYS` días (14 por defecto).
-- **Restaurar:** `deploy/restore.sh <archivo> --yes`. Primero hace una copia del estado actual, después frena el backend, restaura y lo vuelve a levantar. Sin `--yes` no hace nada.
+- **Crear una copia:** `deploy/backup.sh`, sin frenar el sitio, deja dos archivos con la misma marca de tiempo:
+  - `goblinmaster-<fecha>.sql.gz`: la base, con `mysqldump --single-transaction`;
+  - `images-<fecha>.tar.gz`: el volumen de imágenes, sin las escrituras y borrados en curso (`.tmp`, `.trash`).
+
+  Copia primero la base y después las imágenes: así, una imagen subida entre las dos copias queda en el `tar` sin que la base la nombre (el barrido la borra), y no al revés. Comprueba que cada archivo esté completo (si no, lo descarta y termina con error) y borra los de más de `BACKUP_RETENTION_DAYS` días (14 por defecto).
+- **Restaurar:** `deploy/restore.sh <base.sql.gz> [images.tar.gz] --yes`. Primero hace una copia del estado actual; después frena el backend, restaura la base y, si se pasó, reemplaza el contenido del volumen de imágenes (con el servicio frenado), y vuelve a levantar todo. Sin `--yes` no hace nada. Restaurá juntos los dos archivos de la misma fecha.
+- **Controlar las imágenes después de restaurar:** `--check-images` revisa que cada imagen activa de la base exista en el servicio. Solo lee; con `--exit-after-check` termina con código 1 si falta alguna y lista las que faltan.
+
+  ```bash
+  docker compose -f docker-compose.prod.yml --env-file .env.production \
+    run --rm api --check-images --exit-after-check
+  ```
+
+  Si falta alguna (por ejemplo, porque se restauró una copia de imágenes más vieja que la base), esa entidad muestra el reemplazo de siempre (inicial o ícono) hasta que se vuelva a subir.
 
 **Programación diaria** (crontab del usuario que maneja Docker):
 
@@ -161,7 +185,7 @@ Las imágenes viejas ocupan disco. Borralas cuando ya no las necesites: `docker 
 **Importante:**
 - **Copia fuera del servidor.** Una copia que vive en el mismo disco no sirve si se pierde el servidor. Sincronizá `deploy/backups/` a otro lugar (almacenamiento de objetos, otro servidor), cifrada, por ejemplo con `restic` o `rclone` con cifrado.
 - **Probar la restauración** cada tanto en un entorno aparte. Una copia que nunca se restauró no está probada.
-- **Qué no se copia:** las imágenes están en Cloudinary, que tiene su propio respaldo; revisá el plan contratado. Los certificados de Caddy se vuelven a pedir solos.
+- **Qué no se copia:** los certificados de Caddy, que se vuelven a pedir solos.
 - **Retención y privacidad:** el plazo que elijas tiene que figurar en la política de privacidad (hoy dice `[COMPLETAR: plazo]`). Una baja de cuenta sigue en las copias hasta que vencen.
 
 ## 10. Monitoreo
@@ -169,12 +193,14 @@ Las imágenes viejas ocupan disco. Borralas cuando ya no las necesites: `docker 
 - **Chequeos de salud de Docker:**
   - `db`: `mysqladmin ping`;
   - `api`: `/actuator/health/readiness` dentro de la red interna, que no es público;
-  - `web`: `/legal`.
+  - `web`: `/legal`;
+  - `images`: `/health`, dentro del contenedor.
 
   Con `restart: unless-stopped`, Docker vuelve a levantar un servicio que se cae. Para verlos: `docker compose ... ps`.
 - **Monitoreo externo (recomendado):** un servicio de *uptime* que consulte `https://<dominio>/legal` cada pocos minutos y avise por email si falla. Es lo único que detecta que el servidor entero se cayó.
 - **Qué vigilar:**
-  - el espacio en disco (base, copias, imágenes);
+  - el espacio en disco (base, copias, volumen de imágenes);
+  - las respuestas 503 del servicio de imágenes (`busy`): si se repiten, la cola de procesamiento queda chica (`MAX_CONCURRENT_JOBS`, `MAX_QUEUED_JOBS`);
   - el vencimiento del certificado (Caddy lo renueva, pero si falla avisa a `ACME_EMAIL`);
   - las respuestas 5xx en los logs de Caddy.
 
@@ -184,6 +210,7 @@ Las imágenes viejas ocupan disco. Borralas cuando ya no las necesites: `docker 
 |---|---|---|
 | `api` | JSON (ECS) por la salida estándar | Arranque, migraciones, errores. No registra contraseñas, tokens ni el cuerpo de las peticiones |
 | `caddy` | JSON por la salida estándar | Una línea por petición: IP, ruta, estado y duración |
+| `images` | JSON (pino) por la salida estándar | Subidas, borrados y rechazos con su código. No registra tokens, firmas ni la query de `/media` |
 | `web`, `db` | Texto | Arranque y errores |
 
 ```bash
@@ -223,9 +250,28 @@ Se levantó el compose completo en Docker Desktop, como proyecto aparte (`gm_pro
 - **Con `ACME_EMAIL` vacío, Caddy no arrancaba:** ahora es obligatorio en el compose.
 - **El importador no terminaba solo:** se agregó `--exit-after-import`.
 
+### 12.1 Servicio de imágenes (2026-12-12)
+
+Mismo procedimiento (`gm_prodtest`, `DOMAIN=localhost`, `HTTPS_PORT=8443`, secretos generados para la prueba), con el servicio de imágenes en el compose. Al terminar, `down -v`.
+
+| Prueba | Resultado |
+|---|---|
+| Servicios sanos | ✅ `db`, `images`, `api` y `web` en `healthy`; `api` y Caddy esperan a `images` |
+| Subidas por Caddy | ✅ Avatar, portada y retrato de personaje; las variantes responden 200 `image/webp` con `Cache-Control` de 1 día |
+| Personaje | ✅ Con la URL firmada, 200; sin firma, 404 |
+| Variante repetida | ✅ La portada de 1000 × 206 guarda dos archivos (`thumb`, `standard`); `large` entrega los mismos bytes con otro ETag |
+| Rutas internas | ✅ `/internal/images/...` desde afuera da 404 |
+| Cabeceras de `/media` | ✅ `nosniff`, `X-Robots-Tag: noindex`, CSP `default-src 'none'; sandbox` |
+| Aislamiento | ✅ Escribir en `/app` falla (solo lectura); el volumen es escribible; usuario `node`, sin *capabilities*; sin puertos publicados; 56 MB en uso de 512 |
+| Reemplazo | ✅ Al cambiar el avatar, la URL anterior pasa a 404 |
+| `backup.sh` | ✅ Base (12 KB) e imágenes (252 KB, tres imágenes); si el `tar` falla, descarta el archivo y termina con error |
+| `restore.sh` | ✅ Sin `--yes`, código 2. Con la base y las imágenes de antes del reemplazo, volvió el avatar original (200) |
+| `--check-images` | ✅ Código 0 con las 3 presentes; después de borrar una carpeta del volumen, código 1 y la lista de la faltante |
+
 ## 13. Límites conocidos
 
 - **Una sola instancia.** El límite de intentos guarda los contadores en memoria: se reinicia con el backend y no se comparte entre réplicas. Para escalar horizontalmente hay que llevarlo a Redis.
 - **Un solo servidor.** No hay alta disponibilidad: si el servidor cae, el sitio cae. Mitigación: copias fuera del servidor y un procedimiento probado para levantar todo en otro.
 - **Actualizar corta el servicio** unos segundos.
 - **Flyway 11.7** avisa que soporta MySQL hasta 8.1. Funciona con 8.0, que es la versión del compose.
+- **Imágenes en un volumen local:** no se comparten entre servidores ni tienen CDN. Para varios servidores haría falta un almacenamiento compartido; para tráfico alto, una CDN delante de `/media` (las públicas ya mandan `Cache-Control` de un día).

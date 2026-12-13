@@ -34,10 +34,12 @@ public class CampaignService {
     private final UserService userService;
     private final CampaignAccessService access;
     private final ApplicationEventPublisher events;
+    private final ar.utn.tup.goblinmaster.common.images.ImageUrls imageUrls;
 
     public CampaignService(CampaignRepository campaigns, CampaignMemberRepository members,
                            CampaignCharacterRepository campaignCharacters, UserRepository users,
-                           UserService userService, CampaignAccessService access, ApplicationEventPublisher events) {
+                           UserService userService, CampaignAccessService access, ApplicationEventPublisher events,
+                           ar.utn.tup.goblinmaster.common.images.ImageUrls imageUrls) {
         this.campaigns = campaigns;
         this.members = members;
         this.campaignCharacters = campaignCharacters;
@@ -45,6 +47,7 @@ public class CampaignService {
         this.userService = userService;
         this.access = access;
         this.events = events;
+        this.imageUrls = imageUrls;
     }
 
     // ---------- Campañas ----------
@@ -286,7 +289,7 @@ public class CampaignService {
                             ch.getDeletedAt() != null,
                             ch.getUser() != null ? ch.getUser().getId() : null,
                             ch.getUser() != null ? ch.getUser().getUsername() : null,
-                            ch.getImageUrl(),
+                            imageUrls.url(ch.getImage()),
                             ch.getRace(),
                             ch.getCharacterClass(),
                             ch.getLevel(),
@@ -308,12 +311,19 @@ public class CampaignService {
 
     // ---------- Imagen ----------
 
+    /**
+     * Pone la portada (ya subida al servicio de imágenes) y devuelve la anterior, o null. Solo el
+     * director y con la campaña activa: se vuelve a verificar acá, en la misma transacción.
+     */
     @Transactional
-    public void updateImage(Long campaignId, String url, String publicId) {
+    public ar.utn.tup.goblinmaster.common.images.Image setImage(Long campaignId,
+            ar.utn.tup.goblinmaster.common.images.Image image, Authentication auth) {
+        access.ensureOwnerOfActive(campaignId, auth);
         Campaign c = access.requireCampaign(campaignId);
-        c.setImageUrl(url);
-        c.setImagePublicId(publicId);
+        var previous = c.getImage();
+        c.setImage(image);
         campaigns.save(c);
+        return previous;
     }
 
     // ---------- helpers ----------
@@ -342,7 +352,7 @@ public class CampaignService {
                 c.getOwner().getId(),
                 c.getSystem(),
                 c.getSetting(),
-                c.getImageUrl(),
+                imageUrls.url(c.getImage()),
                 owner ? c.getJoinCode() : null,
                 c.getCreatedAt(),
                 c.getUpdatedAt(),

@@ -15,7 +15,7 @@ Campaigns, characters, experience, and a compendium of spells, feats and rules, 
 ![MySQL](https://img.shields.io/badge/MySQL-8.0-4479A1?style=for-the-badge&logo=mysql&logoColor=white)
 ![Flyway](https://img.shields.io/badge/Flyway-migrations-CC0200?style=for-the-badge&logo=flyway&logoColor=white)
 ![Docker](https://img.shields.io/badge/Docker-Compose-2496ED?style=for-the-badge&logo=docker&logoColor=white)
-![Cloudinary](https://img.shields.io/badge/Cloudinary-images-3448C5?style=for-the-badge&logo=cloudinary&logoColor=white)
+![Node.js](https://img.shields.io/badge/Node.js-images_(sharp)-5FA04E?style=for-the-badge&logo=nodedotjs&logoColor=white)
 
 </div>
 
@@ -46,16 +46,18 @@ flowchart LR
     U([👤 User]) --> F[Next.js<br/>globinMasterFront]
     F -- "REST + JWT" --> A[Spring Boot API<br/>:8080]
     A -- "JPA / Hibernate" --> D[(MySQL 8.0<br/>:3307)]
-    A -- "image uploads" --> C[☁️ Cloudinary]
+    A -- "uploads (token)" --> I[image-service<br/>:3100]
+    U -- "/media/..." --> I
     M[Flyway] -. "migrates on startup" .-> D
 ```
 
 - Hibernate runs with `ddl-auto=validate`: **the schema is defined by Flyway only**, never by Hibernate.
 - The code is organized **by feature**: each package has its own entity, repository, service, controller and DTOs.
+- **Images:** processed and served by [`image-service/`](image-service/README.en.md), our own Node service (Fastify and sharp) that lives in this repository. Spring decides permissions and which entity has which image; the service validates, generates the WebP variants and serves them at `/media`. Design and measurements in [`docs/arquitectura.md`](docs/arquitectura.md#6-imágenes) (Spanish).
 
 ## 🚀 Getting started
 
-> **Requirements:** JDK 21 and Docker with Docker Compose. You don't need to install Maven: the repository ships the wrapper (`./mvnw`, or `mvnw.cmd` on Windows). Cloudinary is only needed for image uploads; the app starts without it.
+> **Requirements:** JDK 21 and Docker with Docker Compose. You don't need to install Maven: the repository ships the wrapper (`./mvnw`, or `mvnw.cmd` on Windows). Image uploads also need `image-service` (Node 24): `cd image-service && cp .env.example .env && npm install && npm run dev`, with the same `IMAGE_SERVICE_TOKEN` and `IMAGE_URL_SIGNING_KEYS` as the backend's `.env`. Without it the app works, but uploads return 503.
 
 **1. Set up the environment variables**
 
@@ -93,9 +95,10 @@ docker compose up -d
 | `MYSQL_DATABASE` | | Database created by the container | `goblinmaster` |
 | `JWT_SECRET` | ✅ | Token signing key: at least 32 bytes, plain text or Base64 | — |
 | `JWT_EXPIRATION_MS` | | Token lifetime | `3600000` (1 hour) |
-| `CLOUDINARY_CLOUD_NAME` | 🖼️ | Cloudinary credentials | — |
-| `CLOUDINARY_API_KEY` | 🖼️ | Cloudinary credentials | — |
-| `CLOUDINARY_API_SECRET` | 🖼️ | Cloudinary credentials | — |
+| `IMAGE_SERVICE_URL` | | Internal URL of `image-service` | `http://localhost:3100` |
+| `IMAGE_SERVICE_TOKEN` | ✅ | Token Spring uses to call the service's `/internal/*` (32+ characters; the same in both) | — |
+| `IMAGE_URL_SIGNING_KEYS` | ✅ | Keys for the signed character URLs, `kid:secret[,kid:secret]` (the same in both) | — |
+| `IMAGE_ORPHAN_SWEEP_ENABLED` | | The sweep deletes from the service the files the database doesn't know. Only with a service used by that database alone | `false` |
 | `CORS_ALLOWED_ORIGINS` | | Public frontend origin (comma-separated if more than one). Also required in production: behind the Next proxy, the backend receives the browser's `Origin` | `http://localhost:3000` |
 | `SERVER_PORT` | | HTTP port | `8080` |
 | `JPA_SHOW_SQL` | | Log the generated SQL | `false` |
@@ -104,7 +107,7 @@ docker compose up -d
 | `RATE_LIMIT_LOGIN_FAILURES_PER_EMAIL` | | Failed logins per email every 15 minutes | `5` |
 | `RATE_LIMIT_REGISTER_PER_IP` | | Sign-ups per IP per hour | `10` |
 | `RATE_LIMIT_DICE_PER_MINUTE` | | Dice rolls per IP per minute | `120` |
-| `LEGAL_TERMS_VERSION` | | Version of the Terms and the Privacy Policy stored at sign-up. It must match the date in the front's `content/legal/es/` | `2026-12-10` |
+| `LEGAL_TERMS_VERSION` | | Version of the Terms and the Privacy Policy stored at sign-up. It must match the date in the front's `content/legal/es/` | `2026-12-12` |
 
 ✅ required · 🖼️ only for image uploads
 
@@ -151,7 +154,8 @@ Integration tests start an empty MySQL 8.0 with Testcontainers and apply every m
   - graceful shutdown, no details in error responses;
   - `DB_URL` and `CORS_ALLOWED_ORIGINS` are required.
 - **Actuator:** only `/actuator/health` (with `liveness` and `readiness`), without details. It is not reachable from outside: Caddy only exposes the front.
-- **Example deployment** in `deploy/`: `docker-compose.prod.yml` with Caddy (automatic HTTPS), front, backend and MySQL with mandatory TLS; `backup.sh` and `restore.sh` for backups.
+- **Example deployment** in `deploy/`: `docker-compose.prod.yml` with Caddy (automatic HTTPS), front, backend, MySQL with mandatory TLS and the image service with its volume (Caddy forwards `/media` to it; `/internal` isn't exposed); `backup.sh` and `restore.sh` back up and restore both the database and the images.
+- **Checking the images** after a restore: `docker compose run --rm api --check-images --exit-after-check`.
 - **Treasury real time (SSE):** the stream responds with `Cache-Control: no-transform` and `X-Accel-Buffering: no`, so no proxy compresses it or holds back events. Connections live in memory: run a single backend instance (or add a shared channel).
 - **Ads (Google AdSense):** the front is ready and switched off. They are turned on with `ADSENSE_CLIENT` and the ad unit IDs in `deploy/.env.production`, rebuilding the web image.
 - **Importing the official content in production:** `docker compose run --rm api --import-official --exit-after-import`.
@@ -178,8 +182,11 @@ src/main/java/ar/utn/tup/goblinmaster
 ├── feats/          feats, types and prerequisites (groups and conditions)
 ├── rules/          official and homebrew rules
 ├── config/         security and CORS
-└── common/         errors (GlobalExceptionHandler, ApiError), Cloudinary,
+└── common/         errors (GlobalExceptionHandler, ApiError), images (image service
+                    client, signed URLs, sweep and check),
                     i18n (language and messages) and seed (official content importer)
+
+image-service/      image service in Node (Fastify + sharp), with its own README
 ```
 
 ## 🗃️ Data model
@@ -345,7 +352,7 @@ Every error response uses the same body. `message` and `fieldErrors` come in the
 | `DELETE` | `/api/users/{id}` | 👑 |
 | `POST` | `/api/users/{id}/restore` (not for accounts deleted by their owner) | 👑 |
 
-**Account deletion.** Campaigns the user runs pass to the longest-standing player, or are archived if they have no players. Their homebrew is deleted, including from campaigns. Their characters stay as the GM's NPCs, and those in no campaign are soft-deleted. Their personal notes are deleted; the rest stay without an author. The user row is anonymized (`deleted-<id>@invalid`, `usuario-eliminado-<id>`), deactivated, and its Cloudinary photo is removed.
+**Account deletion.** Campaigns the user runs pass to the longest-standing player, or are archived if they have no players. Their homebrew is deleted, including from campaigns. Their characters stay as the GM's NPCs, and those in no campaign are soft-deleted. Their personal notes are deleted; the rest stay without an author. The user row is anonymized (`deleted-<id>@invalid`, `usuario-eliminado-<id>`), deactivated, and loses its avatar (deleted from the image service).
 
 </details>
 
@@ -583,6 +590,19 @@ The legacy routes `/api/magic/spells/{id}/campaigns/{campaignId}` and `/api/magi
 |---|---|
 | V58 | `wallets` (a character's, hanging from `campaign_characters`, or an entity's; balance per denomination, visibility, deposit and withdrawal permissions), `wallet_movements` (immutable header, with an `idempotency_key` unique per author and a request hash), `wallet_movement_entries` (one entry per wallet, with the change and the resulting balance) and `treasury_settings`. Everything `BIGINT`, with CHECKs on balances, amounts and the shape of each type. No triggers: the app user can't create them with the binlog on |
 | V59 | Type `THEFT`; columns `concealed`, `theft_dc`, `theft_perception` and `theft_noticed`, with their CHECKs; table `wallet_movement_reveals` (revealing a theft adds a row, it doesn't edit the transaction) |
+
+</details>
+
+<details>
+<summary><b>What changes from V60 to V62 (own images and Cloudinary removal)</b></summary>
+
+<br>
+
+| Version | Change |
+|---|---|
+| V60 | `images` (UUID, category, visibility `PUBLIC`/`SIGNED`, status `PENDING`/`ACTIVE`/`DELETE_PENDING`/`DELETED`, dimensions and bytes; rows are never deleted) and one `UNIQUE` FK per entity: `users.avatar_image_id`, `campaigns.image_id`, `characters.image_id`. The Cloudinary columns remain: without an own image, the response returns the old URL |
+| V61 | `image_migrations`: one row per Cloudinary URL, with the new image, the status (`PENDING` → `DOWNLOADED` → `STORED` → `VERIFIED` → `COMPLETED`, or `FAILED`/`SUPERSEDED`), the attempts, the last error and the measured bytes. Undoing a row means setting the entity's FK to `NULL` |
+| V62 | Cloudinary removal: drops `users.avatar_url`/`avatar_public_id` and `image_url`/`image_public_id` from `campaigns` and `characters`. It first fails if any entity is still unmigrated, and copies every missing old URL into `image_migrations` (as `SUPERSEDED`). `image_migrations` stays as the record of the Cloudinary files, which are not deleted |
 
 </details>
 

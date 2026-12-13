@@ -14,12 +14,14 @@ Referencia de todas las variables del proyecto (Fase 8, 2026-12-05). Ninguna se 
 | `DB_PASSWORD` | Sí | **S** | — | Su contraseña |
 | `JWT_SECRET` | Sí | **S** | — | Firma las sesiones (HS256). Al menos 32 bytes al azar. Cambiarlo cierra todas las sesiones |
 | `JWT_EXPIRATION_MS` | | | `3600000` (1 h) | Duración de la sesión |
-| `CLOUDINARY_CLOUD_NAME` | Sí | | — | Cuenta de Cloudinary (avatares e imágenes de campaña) |
-| `CLOUDINARY_API_KEY` | Sí | **S** | — | Credencial de Cloudinary |
-| `CLOUDINARY_API_SECRET` | Sí | **S** | — | Credencial de Cloudinary |
+| `IMAGE_SERVICE_URL` | | | `http://localhost:3100` | URL interna del servicio de imágenes (`image-service`). En el compose, `http://images:3100` |
+| `IMAGE_SERVICE_TOKEN` | Sí | **S** | — | Token con el que Spring llama a `/internal/*` del servicio. Igual en los dos; 32+ caracteres |
+| `IMAGE_URL_SIGNING_KEYS` | Sí | **S** | — | Claves de las URL firmadas de personajes, `kid:secreto[,kid:secreto]`; firma la primera. Iguales en los dos; 32+ caracteres cada secreto |
+| `IMAGE_CLEANUP_ENABLED` | | | `true` | Barrido cada 10 min: reintenta borrados pendientes y descarta subidas a medias de más de 1 h |
+| `IMAGE_ORPHAN_SWEEP_ENABLED` | | | `false` (`true` en el compose de producción) | El barrido también borra del servicio los archivos que la base no conoce. **Solo con un servicio exclusivo de esa base**: si desarrollo y E2E comparten el servicio, cada backend borraría las imágenes del otro |
 | `CORS_ALLOWED_ORIGINS` | En `prod` | | `http://localhost:3000` | Origen público del front (separados por coma). Hace falta también en producción: el proxy de Next reenvía el `Origin` del navegador |
 | `AUTH_COOKIE_SECURE` | | | `false` (`true` en `prod`) | Marca `gm_session`, `gm_auth` y `XSRF-TOKEN` como `Secure` |
-| `LEGAL_TERMS_VERSION` | | | `2026-12-05` | Versión de los Términos que se guarda al registrarse. Tiene que coincidir con la fecha de los documentos legales |
+| `LEGAL_TERMS_VERSION` | | | `2026-12-12` | Versión de los Términos que se guarda al registrarse. Tiene que coincidir con la fecha de los documentos legales |
 | `RATE_LIMIT_LOGIN_PER_IP` | | | `30` | Inicios de sesión por IP cada 10 min |
 | `RATE_LIMIT_LOGIN_FAILURES_PER_EMAIL` | | | `5` | Intentos fallidos por email cada 15 min |
 | `RATE_LIMIT_REGISTER_PER_IP` | | | `10` | Registros por IP por hora |
@@ -33,6 +35,7 @@ Referencia de todas las variables del proyecto (Fase 8, 2026-12-05). Ninguna se 
 | Variable | Cuándo | Por defecto | Qué hace |
 |---|---|---|---|
 | `BACKEND_URL` | Al compilar **y** al arrancar | `http://localhost:8080` | Destino de los `rewrites` de `/api` y `/auth`. En el compose, `http://api:8080` (argumento del build) |
+| `IMAGE_SERVICE_URL` | Al compilar **y** al arrancar | `http://localhost:3100` | Destino del `rewrite` de `/media/*` (imágenes propias). En producción `/media` lo resuelve Caddy antes de llegar a Next |
 | `NEXT_STANDALONE` | Al compilar | — | `1` genera la salida `standalone` (lo usa el Dockerfile) |
 | `NEXT_DIST_DIR` | Al compilar | `.next` | Carpeta del build (los E2E usan `.next-e2e`) |
 | `PORT`, `HOSTNAME` | Al arrancar | `3000`, `0.0.0.0` en la imagen | Dónde escucha el servidor standalone |
@@ -57,7 +60,10 @@ Además de las del backend:
 | `HTTP_PORT`, `HTTPS_PORT` | | | `80`, `443` | Puertos que publica Caddy |
 | `APP_VERSION` | | | `latest` | Etiqueta de las imágenes; permite volver a una anterior |
 | `COMPOSE_PROJECT_NAME` | | | `goblinmaster` | Nombre del proyecto (prefijo de contenedores y volúmenes) |
-| `BACKUP_RETENTION_DAYS` | | | `14` | Días que `backup.sh` guarda las copias |
+| `BACKUP_RETENTION_DAYS` | | | `14` | Días que `backup.sh` guarda las copias (base e imágenes) |
+| `IMAGES_MEM_LIMIT` | | | `512m` | Tope de memoria del contenedor de imágenes (pico medido: 207 MB) |
+| `RATE_LIMIT_MEDIA_PER_MINUTE` | | | `600` | Pedidos a `/media` por IP y minuto en el servicio de imágenes |
+| `IMAGE_LOG_LEVEL` | | | `info` | Nivel de log del servicio de imágenes (`LOG_LEVEL`) |
 | `ADSENSE_CLIENT`, `ADSENSE_SLOT_COMPENDIUM`, `ADSENSE_SLOT_TOOLS` | | | vacío | Pasan a las `NEXT_PUBLIC_ADSENSE_*` del build del front. Al cambiarlos hay que recompilar la imagen `web` |
 
 ## Pruebas

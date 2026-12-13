@@ -1,5 +1,8 @@
 #!/usr/bin/env bash
-# Copia de seguridad de la base de producción, comprimida, con rotación por antigüedad.
+# Copia de seguridad de la base de producción y de las imágenes, comprimidas, con rotación por
+# antigüedad. Cada corrida deja dos archivos con la misma marca de tiempo:
+#   goblinmaster-AAAAMMDDTHHMMSSZ.sql.gz  (la base)
+#   images-AAAAMMDDTHHMMSSZ.tar.gz        (el volumen del servicio de imágenes)
 # Uso (desde deploy/):  ./backup.sh
 # Programarlo en el servidor, por ejemplo todos los días a las 4:
 #   0 4 * * * cd /ruta/a/GoblinMaster/deploy && ./backup.sh >> backups/backup.log 2>&1
@@ -15,7 +18,8 @@ DIR="backups"
 mkdir -p "$DIR"
 chmod 700 "$DIR"
 
-FILE="$DIR/goblinmaster-$(date -u +%Y%m%dT%H%M%SZ).sql.gz"
+STAMP="$(date -u +%Y%m%dT%H%M%SZ)"
+FILE="$DIR/goblinmaster-$STAMP.sql.gz"
 TMP="$FILE.partial"
 
 # La contraseña se toma del entorno del contenedor: no aparece en la línea de comandos del host.
@@ -34,5 +38,18 @@ mv "$TMP" "$FILE"
 chmod 600 "$FILE"
 echo "Copia creada: $FILE ($(du -h "$FILE" | cut -f1))"
 
+# Imágenes, DESPUÉS de la base: una imagen subida mientras tanto queda en la copia sin que la
+# base la nombre (huérfana; el barrido la borra) en vez de al revés (la base nombrando un
+# archivo que no está). Se excluyen las escrituras y borrados en curso (.tmp, .trash).
+IMAGES="$DIR/images-$STAMP.tar.gz"
+if ! "${COMPOSE[@]}" exec -T images tar -C /data -czf - --exclude=images/.tmp --exclude=images/.trash images > "$IMAGES.partial"     || ! tar -tzf "$IMAGES.partial" > /dev/null; then
+    echo "ERROR: la copia de imágenes $IMAGES está incompleta; se descarta." >&2
+    rm -f "$IMAGES.partial"
+    exit 1
+fi
+mv "$IMAGES.partial" "$IMAGES"
+chmod 600 "$IMAGES"
+echo "Copia creada: $IMAGES ($(du -h "$IMAGES" | cut -f1))"
+
 # Rotación: borra solo copias de este script más viejas que RETENTION_DAYS.
-find "$DIR" -maxdepth 1 -name 'goblinmaster-*.sql.gz' -type f -mtime +"$RETENTION_DAYS" -print -delete
+find "$DIR" -maxdepth 1 \( -name 'goblinmaster-*.sql.gz' -o -name 'images-*.tar.gz' \) -type f -mtime +"$RETENTION_DAYS" -print -delete

@@ -1,8 +1,9 @@
 package ar.utn.tup.goblinmaster.characters;
 
 import ar.utn.tup.goblinmaster.characters.dto.CharacterCreateRequest;
-import ar.utn.tup.goblinmaster.common.cloudinary.CloudinaryService;
-import ar.utn.tup.goblinmaster.common.cloudinary.ImageUploadResult;
+import ar.utn.tup.goblinmaster.common.images.ImageCategory;
+import ar.utn.tup.goblinmaster.common.images.ImageStorageService;
+import ar.utn.tup.goblinmaster.users.UserService;
 import org.springframework.http.MediaType;
 import org.springframework.web.multipart.MultipartFile;
 import java.util.Map;
@@ -20,21 +21,24 @@ import java.util.List;
 public class CharacterController {
 
     private final CharacterService service;
-    private final CloudinaryService cloudinary;
+    private final UserService userService;
+    private final ImageStorageService images;
 
-    public CharacterController(CharacterService service, CloudinaryService cloudinary) {
+    public CharacterController(CharacterService service, UserService userService, ImageStorageService images) {
         this.service = service;
-        this.cloudinary = cloudinary;
+        this.userService = userService;
+        this.images = images;
     }
 
     /** Imagen del personaje: la puede cambiar quien puede editarlo. */
     @PostMapping(value = "/{id}/image", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     public Map<String, String> uploadImage(@PathVariable Long id, @RequestPart("file") MultipartFile file, Authentication auth) {
+        // Antes de subir nada: sin permiso no se toca el servicio. Se vuelve a verificar al asignarla.
         service.ensureManageable(id, auth);
-        ImageUploadResult res = cloudinary.uploadImage(file, "goblinmaster/characters/" + id);
-        String previous = service.updateImage(id, res.secureUrl(), res.publicId(), auth);
-        cloudinary.deleteImageQuietly(previous);
-        return Map.of("imageUrl", res.secureUrl());
+        Long ownerId = userService.requireActive(auth).getId();
+        String url = images.replace(file, ImageCategory.CHARACTER, ownerId,
+                image -> service.setImage(id, image, auth));
+        return Map.of("imageUrl", url);
     }
 
     @PostMapping

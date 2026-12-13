@@ -9,7 +9,15 @@
 
 	# Caddy reemplaza el X-Forwarded-For que mande el cliente por su IP real: el límite de
 	# intentos del backend cuenta por esa IP y no se puede engañar con una cabecera falsa.
-	reverse_proxy web:3000
+
+	# Las imágenes van directo al servicio de imágenes (sin pasar por Next). Solo /media: las
+	# rutas /internal del servicio no se publican.
+	handle /media/* {
+		reverse_proxy images:3100
+	}
+	handle {
+		reverse_proxy web:3000
+	}
 
 	log {
 		output stdout

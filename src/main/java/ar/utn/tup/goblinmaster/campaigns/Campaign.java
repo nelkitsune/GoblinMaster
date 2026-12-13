@@ -44,9 +44,6 @@ public class Campaign {
     @Column(length = 120)
     private String setting;
 
-    @Column(length = 500)
-    private String imageUrl;
-
     @Column(name = "join_code", length = 16, nullable = false, unique = true)
     private String joinCode;
 
@@ -56,8 +53,14 @@ public class Campaign {
     @Column(name = "deleted_at")
     private Instant deletedAt;
 
-    @Column(name = "image_public_id", length = 200)
-    private String imagePublicId; // nullable
+    /**
+     * Imagen propia (V60). EAGER porque las respuestas la leen fuera de la transacción
+     * (open-in-view está apagado); la mayoría es NULL y no cuesta nada. Solo apunta a imágenes
+     * ACTIVE: al reemplazarla o darla de baja se cambia en la misma transacción.
+     */
+    @ManyToOne(fetch = FetchType.EAGER)
+    @JoinColumn(name = "image_id")
+    private ar.utn.tup.goblinmaster.common.images.Image image;
 
     @Builder.Default
 

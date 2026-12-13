@@ -23,10 +23,13 @@ public class AuthService {
     private final AuthenticationManager authManager;
     private final JwtService jwt;
     private final String termsVersion;
+    private final UserMapper userMapper;
 
     public AuthService(UserService userService, UserRepository users, AuthenticationManager authManager,
                        JwtService jwt,
-                       @org.springframework.beans.factory.annotation.Value("${app.legal.terms-version}") String termsVersion) {
+                       @org.springframework.beans.factory.annotation.Value("${app.legal.terms-version}") String termsVersion,
+                       UserMapper userMapper) {
+        this.userMapper = userMapper;
         this.userService = userService;
         this.users = users;
         this.authManager = authManager;
@@ -75,6 +78,6 @@ public class AuthService {
 
     private Session buildResponse(User u) {
         String token = jwt.generateToken(u.getEmail(), u.getRole().name(), u.getTokenVersion());
-        return new Session(token, new AuthResponse(UserMapper.toDto(u)));
+        return new Session(token, new AuthResponse(userMapper.toDto(u)));
     }
 }

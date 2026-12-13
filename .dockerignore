@@ -9,3 +9,6 @@ tools
 *.md
 # Secretos y copias de seguridad del despliegue
 deploy
+
+# Microservicio de imágenes (tiene su propio Dockerfile)
+image-service

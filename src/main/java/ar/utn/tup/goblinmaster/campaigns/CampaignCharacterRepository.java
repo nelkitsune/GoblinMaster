@@ -13,6 +13,7 @@ public interface CampaignCharacterRepository extends JpaRepository<CampaignChara
         select cc from CampaignCharacter cc
         join fetch cc.character ch
         left join fetch ch.user
+        left join fetch ch.image
         where cc.campaign.id = :campaignId
     """)
     List<CampaignCharacter> findAllByCampaignId(@Param("campaignId") Long campaignId);

@@ -36,11 +36,14 @@ public class User {
     @Column(name = "biography", columnDefinition = "TEXT")
     private String biography;
 
-    @Column(name = "avatar_url", length = 500)
-    private String avatarUrl; // nullable
-
-    @Column(name = "avatar_public_id", length = 200)
-    private String avatarPublicId; // nullable
+    /**
+     * Imagen propia (V60). EAGER porque las respuestas la leen fuera de la transacción
+     * (open-in-view está apagado); la mayoría es NULL y no cuesta nada. Solo apunta a imágenes
+     * ACTIVE: al reemplazarla o darla de baja se cambia en la misma transacción.
+     */
+    @ManyToOne(fetch = FetchType.EAGER)
+    @JoinColumn(name = "avatar_image_id")
+    private ar.utn.tup.goblinmaster.common.images.Image avatarImage;
 
     /** Idioma preferido de la interfaz ("es" o "en"). */
     @Column(name = "locale", nullable = false, columnDefinition = "CHAR(2)")

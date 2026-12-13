@@ -1,6 +1,5 @@
 package ar.utn.tup.goblinmaster.users;
 
-import ar.utn.tup.goblinmaster.common.cloudinary.CloudinaryService;
 import ar.utn.tup.goblinmaster.common.exception.BadRequestException;
 import ar.utn.tup.goblinmaster.common.i18n.Messages;
 import org.slf4j.Logger;
@@ -10,8 +9,6 @@ import org.springframework.security.core.Authentication;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
-import org.springframework.transaction.support.TransactionSynchronization;
-import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import java.sql.Timestamp;
 import java.time.Instant;
@@ -30,7 +27,7 @@ import java.util.UUID;
  *       creó en campañas ajenas pasan al director de cada una; los que no están en ninguna campaña
  *       se borran (borrado lógico).</li>
  *   <li>La fila del usuario no se borra (la referencian registros de XP y personajes): se
- *       anonimiza, se desactiva y se invalida su sesión. La foto de perfil se borra de Cloudinary.</li>
+ *       anonimiza, se desactiva y se invalida su sesión. La foto de perfil se borra del servicio de imágenes.</li>
  * </ol>
  */
 @Service
@@ -42,15 +39,16 @@ public class AccountDeletionService {
     private final UserRepository users;
     private final PasswordEncoder encoder;
     private final JdbcTemplate jdbc;
-    private final CloudinaryService cloudinary;
+    private final ar.utn.tup.goblinmaster.common.images.ImageStorageService images;
 
     public AccountDeletionService(UserService userService, UserRepository users, PasswordEncoder encoder,
-                                  JdbcTemplate jdbc, CloudinaryService cloudinary) {
+                                  JdbcTemplate jdbc,
+                                  ar.utn.tup.goblinmaster.common.images.ImageStorageService images) {
         this.userService = userService;
         this.users = users;
         this.encoder = encoder;
         this.jdbc = jdbc;
-        this.cloudinary = cloudinary;
+        this.images = images;
     }
 
     @Transactional
@@ -83,20 +81,20 @@ public class AccountDeletionService {
         jdbc.update("UPDATE dice_rolls SET created_by_user_id = NULL WHERE created_by_user_id = ?", id);
         deleteHomebrew(id);
 
-        String avatar = u.getAvatarPublicId();
+        // Avatar: se desvincula y se borra del servicio de imágenes después del commit.
+        var avatar = u.getAvatarImage();
+        u.setAvatarImage(null);
         u.setEmail("deleted-" + id + "@invalid");
         u.setUsername("usuario-eliminado-" + id);
         u.setPassword(encoder.encode(UUID.randomUUID().toString()));
         u.setBiography(null);
-        u.setAvatarUrl(null);
-        u.setAvatarPublicId(null);
         u.setActive(false);
         u.setDeletedAt(now.toInstant());
         u.setTokenVersion(u.getTokenVersion() + 1);
         users.save(u);
 
         log.info("Cuenta {} dada de baja por su titular", id);
-        if (avatar != null) afterCommit(() -> cloudinary.deleteImageQuietly(avatar));
+        images.release(avatar);
     }
 
     private void handOverCampaigns(long userId, Timestamp now) {
@@ -130,18 +128,5 @@ public class AccountDeletionService {
         jdbc.update("DELETE FROM feats WHERE owner_user_id = ?", userId);
         jdbc.update("DELETE FROM rules WHERE owner_user_id = ?", userId);
         jdbc.update("DELETE FROM spells WHERE owner_user_id = ?", userId);
-    }
-
-    private static void afterCommit(Runnable action) {
-        if (!TransactionSynchronizationManager.isSynchronizationActive()) {
-            action.run();
-            return;
-        }
-        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
-            @Override
-            public void afterCommit() {
-                action.run();
-            }
-        });
     }
 }

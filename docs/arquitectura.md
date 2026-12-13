@@ -1,6 +1,6 @@
 # Arquitectura de las funciones de campaña
 
-Este documento explica cómo están hechas las funciones de mesa de Goblin Master: las ventanas de herramientas, las fichas de personaje, las tiradas y la tesorería. Los endpoints están en el [README](../README.md); las pruebas, en [`testing.md`](testing.md) y en `globinMasterFront/docs/testing.md`; la seguridad general, en [`seguridad.md`](seguridad.md).
+Este documento explica cómo están hechas las funciones de mesa de Goblin Master: las ventanas de herramientas, las fichas de personaje, las tiradas, la tesorería y las imágenes. Los endpoints están en el [README](../README.md); las pruebas, en [`testing.md`](testing.md) y en `globinMasterFront/docs/testing.md`; la seguridad general, en [`seguridad.md`](seguridad.md).
 
 **Regla común:** todos los permisos los valida el backend. Los controles de la interfaz son solo de presentación. Lo que un usuario no puede ver se filtra **en la consulta**, así que nunca llega en el JSON.
 
@@ -190,9 +190,80 @@ El director puede robar desde el monedero de un personaje, con una tirada de Per
 
 **Los administradores no tienen acceso a las campañas.** Un ADMIN es un usuario más en las campañas de las que no es miembro; su rol sirve para el contenido oficial.
 
-## 6. Límites conocidos
+## 6. Imágenes
+
+Las imágenes (avatares, portadas de campaña y retratos de personajes) las guarda y procesa un servicio propio, [`image-service/`](../image-service/README.md) (Node, Fastify y sharp). Reemplazó a Cloudinary.
+
+```mermaid
+flowchart LR
+    N[Navegador] -- "subida (multipart)" --> W[Next] --> A[Spring]
+    A -- "PUT /internal/images (Bearer)" --> S[image-service]
+    S --> V[(volumen images_data)]
+    N -- "GET /media/... (Caddy)" --> S
+    A --- D[(MySQL: images + FK)]
+```
+
+### 6.1 Responsabilidades
+
+- **Spring decide:** permisos, qué entidad tiene qué imagen (tabla `images` y una FK `UNIQUE` por entidad: `users.avatar_image_id`, `campaigns.image_id`, `characters.image_id`), el UUID de cada archivo y las URL que devuelve.
+- **El servicio procesa y entrega:** valida el archivo (firma binaria JPEG, PNG o WebP; el SVG se rechaza sin llegar a sharp; tamaño, dimensiones y proporción), descarta los metadatos y genera tres variantes WebP. No conoce usuarios ni campañas.
+- **El navegador nunca habla con `/internal`:** Caddy solo publica `/media/*` del servicio.
+
+### 6.2 Subida sin huérfanos ni referencias rotas
+
+1. Fila `images` en `PENDING` con un UUID nuevo.
+2. `PUT` al servicio (idempotente por UUID: un reintento no duplica).
+3. Transacción del dominio, con los permisos de siempre: la entidad apunta a la nueva (`ACTIVE`) y la anterior pasa a `DELETE_PENDING`. Si falla, la nueva se descarta.
+4. Después del commit se borra la anterior en el servicio. Lo que quede a medias (servicio caído, corte) lo termina un barrido cada 10 minutos.
+
+### 6.3 Privacidad
+
+- **Avatares y portadas:** públicos, por UUID (no se pueden adivinar).
+- **Personajes:** URL firmada con HMAC-SHA256 de `{categoría}/{uuid}:{exp}`, que vence entre 12 y 24 h (la firma cambia por ventanas de 12 h, así el navegador puede cachearla). Las claves rotan con `kid`. Un PNJ oculto no recibe URL. Cualquier error de `/media` es 404, sin distinguir "no existe" de "firma vencida".
+
+### 6.4 Variantes y medición
+
+| Variante | Caja máxima | Calidad WebP | Uso |
+|---|---|--:|---|
+| `thumb` | 300 × 300 | 75 | Listados y avatares chicos |
+| `standard` | 1200 × 1200 | 80 | Fichas y perfiles |
+| `large` | 1920 × 1920 | 80 | Portadas y retratos en pantalla grande |
+
+Nunca se agranda ni se deforma. Si la imagen entra en la caja de `standard`, `large` saldría idéntica y se guarda un solo archivo (`sameAs` en los metadatos). El front elige la variante por el ancho que necesita.
+
+Los valores salen de una medición con 18 imágenes, 6 por categoría (fotos de 400 a 4032 px en JPEG de calidad 75 a 92, PNG con y sin transparencia y una portada real de 1000 × 206), procesadas por el servicio en un contenedor local:
+
+| Categoría | Originales | `standard` | En disco (todas las variantes) | PSNR mínimo de `standard` | Procesamiento (prom. / máx.) |
+|---|--:|--:|--:|--:|--:|
+| Avatares | 2208 KB | 339 KB | 827 KB | 35,1 dB | 166 / 379 ms |
+| Campañas | 6389 KB | 183 KB | 544 KB | 36,1 dB | 202 / 391 ms |
+| Personajes | 6832 KB | 202 KB | 518 KB | 37,0 dB | 201 / 388 ms |
+
+- **Calidad 85 contra 80:** con 85, `standard` sumaba 968 KB en el set; con 80, 724 KB, con un PSNR mediano de 40,2 dB (41,4 con 85). La diferencia no se nota a la vista en el set.
+- **Memoria:** 92 MB en reposo, 180 MB de pico subiendo de a una y 207 MB con una ráfaga de 18 a la vez. En la ráfaga, 12 respondieron 201 y 6 respondieron 503 (2 procesando y 10 en espera es el tope); el cliente de Spring reintenta.
+- **No siempre achica:** una imagen chica que ya viene bien comprimida puede crecer al recodificarla. La portada real de 1000 × 206 (40 KB en JPEG) queda en 51 KB en `standard`.
+- **Sesgo del set:** varias imágenes son renders o degradés, que comprimen mucho mejor que una foto real; las tres fotos con grano son las más representativas del peor caso (`standard` entre 30 y 187 KB). Los totales no son un promedio esperable en producción.
+- **Comparación con Cloudinary:** con una sola imagen real no hay base para un porcentaje. Esa portada pesaba 42,6 KB tal como la entregaba Cloudinary a 1080 px; la propia, 51 KB.
+
+### 6.5 Retiro de Cloudinary
+
+Hasta el 12 de diciembre de 2026 las imágenes estaban en Cloudinary. La migración fue en dos pasos:
+
+1. **Copia (V61):** un comando (`--migrate-images`) copió cada imagen vieja al servicio: solo descargaba de `https://res.cloudinary.com/{cuenta}/image/upload/`, sin redirecciones y hasta 10 MB; verificaba la entrega por `/media` y recién entonces cambiaba la FK. Era reanudable y, si el usuario cambiaba la imagen mientras tanto, ganaba el usuario.
+2. **Retiro (V62):** borra las columnas viejas (`avatar_url`, `image_url` y sus `*_public_id`). Antes, una guarda hace fallar la migración si queda alguna entidad con URL vieja sin imagen propia, y copia a `image_migrations` toda URL vieja que no estuviera ahí. Con eso se sacaron también la dependencia de Cloudinary, sus credenciales, el comando de migración y el host de la CSP.
+
+`image_migrations` queda como registro de solo lectura: tiene la URL y el `public_id` de cada archivo de Cloudinary. **Los archivos de esa cuenta no se borraron:** borrarlos es un paso manual, después de un período de seguridad.
+
+Si V62 falla por la guarda, Flyway deja un registro fallido: hay que migrar lo pendiente con una versión anterior del backend, hacer `flyway repair` y volver a arrancar.
+
+### 6.6 Copias de seguridad
+
+`deploy/backup.sh` copia la base y, después, el volumen de imágenes (en ese orden: una imagen subida entre las dos copias queda huérfana, que el barrido limpia, en vez de quedar una fila sin archivo). `restore.sh` restaura las dos, y `--check-images` controla que cada imagen activa de la base esté en el servicio. Ver [`despliegue.md`](despliegue.md#9-copias-de-seguridad).
+
+## 7. Límites conocidos
 
 - **Tiradas y notas sin tiempo real entre usuarios:** las tiradas de campaña se refrescan cada 10 s y las notas al recargar. Solo la tesorería usa SSE.
 - **Combate de campaña:** si dos dispositivos lo editan a la vez, gana el primero que guarda y el otro recarga (409). No hay fusión de cambios.
 - **Límite de tiradas por IP:** una mesa entera detrás de la misma IP lo comparte.
 - **SSE con varias instancias:** necesita un canal compartido.
+- **Imágenes en un solo servidor:** el servicio guarda en un volumen local. Con más de un servidor haría falta un almacenamiento compartido (por ejemplo, compatible con S3).

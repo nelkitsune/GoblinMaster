@@ -102,11 +102,17 @@ public class UserService {
         return repo.save(user);
     }
 
+    /** Pone el avatar (ya subido al servicio de imágenes) y devuelve el anterior, o null. */
     @Transactional
-    public void updateAvatar(User user, String url, String publicId) {
-        user.setAvatarUrl(url);
-        user.setAvatarPublicId(publicId);
+    public ar.utn.tup.goblinmaster.common.images.Image setAvatar(Long userId,
+            ar.utn.tup.goblinmaster.common.images.Image image) {
+        User user = repo.findById(userId)
+                .filter(User::isActive)
+                .orElseThrow(() -> new SecurityException(Messages.t("error.auth.required")));
+        var previous = user.getAvatarImage();
+        user.setAvatarImage(image);
         repo.save(user);
+        return previous;
     }
 
     // ---- Administración ----

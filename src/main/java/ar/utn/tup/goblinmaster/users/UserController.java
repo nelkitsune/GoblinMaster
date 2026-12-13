@@ -20,9 +20,11 @@ public class UserController {
     private final UserService userService;
     private final AccountDeletionService accountDeletion;
     private final ar.utn.tup.goblinmaster.auth.security.AuthCookies cookies;
+    private final UserMapper userMapper;
 
     public UserController(UserService userService, AccountDeletionService accountDeletion,
-                          ar.utn.tup.goblinmaster.auth.security.AuthCookies cookies) {
+                          ar.utn.tup.goblinmaster.auth.security.AuthCookies cookies, UserMapper userMapper) {
+        this.userMapper = userMapper;
         this.userService = userService;
         this.accountDeletion = accountDeletion;
         this.cookies = cookies;
@@ -43,20 +45,20 @@ public class UserController {
 
     @GetMapping("/me")
     public UserResponse me(Authentication auth) {
-        return UserMapper.toResponse(userService.requireActive(auth));
+        return userMapper.toResponse(userService.requireActive(auth));
     }
 
     @PatchMapping("/me")
     public UserResponse updateMe(@Valid @RequestBody UpdateUserRequest req, Authentication auth) {
         User current = userService.requireActive(auth);
-        return UserMapper.toResponse(userService.updateUsername(current.getEmail(), req.username()));
+        return userMapper.toResponse(userService.updateUsername(current.getEmail(), req.username()));
     }
 
     /** Preferencias del usuario autenticado: por ahora, el idioma de la interfaz. */
     @PatchMapping("/me/preferences")
     public UserResponse updatePreferences(@Valid @RequestBody UpdatePreferencesRequest req, Authentication auth) {
         User current = userService.requireActive(auth);
-        return UserMapper.toResponse(userService.updateLocale(current, req.locale()));
+        return userMapper.toResponse(userService.updateLocale(current, req.locale()));
     }
 
     // ---- Administración (solo ADMIN) ----
@@ -64,20 +66,20 @@ public class UserController {
     @GetMapping
     @PreAuthorize("hasRole('ADMIN')")
     public List<UserResponse> listActive() {
-        return userService.listActive().stream().map(UserMapper::toResponse).toList();
+        return userService.listActive().stream().map(userMapper::toResponse).toList();
     }
 
     @GetMapping("/all")
     @PreAuthorize("hasRole('ADMIN')")
     public List<UserResponse> listAll() {
-        return userService.listAll().stream().map(UserMapper::toResponse).toList();
+        return userService.listAll().stream().map(userMapper::toResponse).toList();
     }
 
     @PostMapping
     @PreAuthorize("hasRole('ADMIN')")
     public ResponseEntity<UserResponse> create(@Valid @RequestBody CreateUserRequest req) {
         User saved = userService.createUser(req.username(), req.email(), req.password());
-        return ResponseEntity.status(HttpStatus.CREATED).body(UserMapper.toResponse(saved));
+        return ResponseEntity.status(HttpStatus.CREATED).body(userMapper.toResponse(saved));
     }
 
     @DeleteMapping("/{id}")
@@ -90,6 +92,6 @@ public class UserController {
     @PostMapping("/{id}/restore")
     @PreAuthorize("hasRole('ADMIN')")
     public UserResponse restore(@PathVariable Long id) {
-        return UserMapper.toResponse(userService.restore(id));
+        return userMapper.toResponse(userService.restore(id));
     }
 }

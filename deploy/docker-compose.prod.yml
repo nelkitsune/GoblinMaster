@@ -1,10 +1,12 @@
-# Despliegue de ejemplo en un solo servidor: Caddy (HTTPS) -> front (Next) -> backend -> MySQL.
+# Despliegue de ejemplo en un solo servidor: Caddy (HTTPS) -> front (Next) -> backend -> MySQL,
+# más el servicio de imágenes (Caddy le pasa /media; el backend le sube y borra por /internal).
 # Ver docs/despliegue.md. Se usa desde esta carpeta:
 #   docker compose -f docker-compose.prod.yml --env-file .env.production up -d --build
 # Supone que GoblinMaster y globinMasterFront están uno al lado del otro.
 #
-# Solo Caddy publica puertos. El backend y la base no son accesibles desde Internet: el navegador
-# le habla solo al front, que reenvía /api y /auth al backend por la red interna.
+# Solo Caddy publica puertos. El backend, la base y el servicio de imágenes no son accesibles desde
+# Internet: el navegador le habla a Caddy, que pasa /media al servicio de imágenes y el resto al
+# front, que reenvía /api y /auth al backend por la red interna.
 
 name: ${COMPOSE_PROJECT_NAME:-goblinmaster}
 
@@ -49,18 +51,22 @@ services:
       DB_PASSWORD: ${DB_PASSWORD}
       JWT_SECRET: ${JWT_SECRET:?Falta JWT_SECRET}
       JWT_EXPIRATION_MS: ${JWT_EXPIRATION_MS:-3600000}
-      CLOUDINARY_CLOUD_NAME: ${CLOUDINARY_CLOUD_NAME:?Falta CLOUDINARY_CLOUD_NAME}
-      CLOUDINARY_API_KEY: ${CLOUDINARY_API_KEY:?Falta CLOUDINARY_API_KEY}
-      CLOUDINARY_API_SECRET: ${CLOUDINARY_API_SECRET:?Falta CLOUDINARY_API_SECRET}
+      # Servicio de imágenes (el contenedor images, por la red interna).
+      IMAGE_SERVICE_URL: http://images:3100
+      IMAGE_SERVICE_TOKEN: ${IMAGE_SERVICE_TOKEN:?Falta IMAGE_SERVICE_TOKEN}
+      IMAGE_URL_SIGNING_KEYS: ${IMAGE_URL_SIGNING_KEYS:?Falta IMAGE_URL_SIGNING_KEYS}
+      IMAGE_ORPHAN_SWEEP_ENABLED: ${IMAGE_ORPHAN_SWEEP_ENABLED:-true}
       # Origen público del sitio. Solo hace falta cambiarlo si Caddy no usa el puerto 443.
       CORS_ALLOWED_ORIGINS: ${PUBLIC_ORIGIN:-https://${DOMAIN:?Falta DOMAIN}}
-      LEGAL_TERMS_VERSION: ${LEGAL_TERMS_VERSION:-2026-12-10}
+      LEGAL_TERMS_VERSION: ${LEGAL_TERMS_VERSION:-2026-12-12}
       RATE_LIMIT_LOGIN_PER_IP: ${RATE_LIMIT_LOGIN_PER_IP:-30}
       RATE_LIMIT_LOGIN_FAILURES_PER_EMAIL: ${RATE_LIMIT_LOGIN_FAILURES_PER_EMAIL:-5}
       RATE_LIMIT_REGISTER_PER_IP: ${RATE_LIMIT_REGISTER_PER_IP:-10}
       JAVA_TOOL_OPTIONS: ${JAVA_TOOL_OPTIONS:-}
     depends_on:
       db:
+        condition: service_healthy
+      images:
         condition: service_healthy
     healthcheck:
       test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8080/actuator/health/readiness"]
@@ -70,12 +76,40 @@ services:
       start_period: 30s
     networks: [backend, frontend]
 
+  images:
+    logging: *logging
+    build:
+      context: ../image-service
+    image: goblinmaster-images:${APP_VERSION:-latest}
+    restart: unless-stopped
+    environment:
+      IMAGE_SERVICE_TOKEN: ${IMAGE_SERVICE_TOKEN}
+      IMAGE_URL_SIGNING_KEYS: ${IMAGE_URL_SIGNING_KEYS}
+      # Los pedidos de /media llegan por Caddy, que pone la IP real en X-Forwarded-For (el límite
+      # por minuto cuenta por esa IP).
+      TRUST_PROXY: "true"
+      LOG_LEVEL: ${IMAGE_LOG_LEVEL:-info}
+      RATE_LIMIT_MEDIA_PER_MINUTE: ${RATE_LIMIT_MEDIA_PER_MINUTE:-600}
+    # El código no se puede modificar: solo el volumen de imágenes es escribible.
+    read_only: true
+    tmpfs:
+      - /tmp:size=64m
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    # Procesar imágenes usa memoria (medido: unos 200 MB de pico con la cola llena).
+    mem_limit: ${IMAGES_MEM_LIMIT:-512m}
+    volumes:
+      - images_data:/data/images
+    networks: [backend, frontend]
+
   web:
     logging: *logging
     build:
       context: ../../globinMasterFront
       args:
         BACKEND_URL: http://api:8080
+        IMAGE_SERVICE_URL: http://images:3100
         # Se fijan al compilar la imagen: si cambian, hay que volver a compilarla.
         NEXT_PUBLIC_SITE_URL: ${PUBLIC_ORIGIN:-https://${DOMAIN:?Falta DOMAIN}}
         NEXT_PUBLIC_ADSENSE_CLIENT: ${ADSENSE_CLIENT:-}
@@ -112,10 +146,14 @@ services:
     depends_on:
       web:
         condition: service_healthy
+      images:
+        condition: service_healthy
     networks: [frontend]
 
 volumes:
   db_data:
+  # Las imágenes subidas. backup.sh las copia junto con la base.
+  images_data:
   caddy_data:
   caddy_config:
 
